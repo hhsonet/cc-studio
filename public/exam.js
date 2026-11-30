@@ -29,6 +29,8 @@
     });
     let json = null;
     try { json = await res.json(); } catch { /* empty body */ }
+    // The sitting was taken over by another device, or this sign-in ended: nothing more can be saved from here.
+    if (S && !S.over && ((res.status === 409 && json && json.code === 'moved') || res.status === 401)) pushedOut(res.status === 401);
     return { ok: res.ok, status: res.status, json };
   }
   function el(tag, props, ...kids) {
@@ -261,6 +263,20 @@
     $('exam-save').textContent = 'Could not submit: no connection. Trying again…';
     $('exam-save').className = 'exam-save err';
     if (auto) setTimeout(() => submitExam(true), 3000);
+  }
+
+  /** Another device opened this exam (it holds the sitting now), or this sign-in was ended. Everything saved so far is kept. */
+  function pushedOut(signedOut) {
+    S.over = true;
+    clearInterval(S.clockTimer);
+    clearInterval(S.retryTimer);
+    clearTimeout(S.saveTimer);
+    clearTimeout(S.eventTimer);
+    over(signedOut ? 'You were signed out' : 'Exam opened on another device',
+      signedOut
+        ? 'This sign-in ended, for example because you signed in on too many other devices. What you wrote before is saved. Sign in again and open the exam to carry on; the clock has not stopped.'
+        : 'An exam can be open on one device at a time, and you opened this one somewhere else. What you wrote before is saved there. If that was not you, tell your teacher.',
+      'err', S.paper.exam.classId);
   }
 
   function finishSitting(text) {

@@ -39,6 +39,7 @@ test('rate limiter blocks after max attempts', () => {
   assert.deepEqual([l.take('a'), l.take('a'), l.take('a'), l.take('b')], [true, true, false, true]);
 });
 
+process.env.MAX_DEVICES = '0'; // these tests sign the same people in many times; the device limit has its own test (devices.test.js)
 const DB_URL = process.env.DATABASE_URL;
 test('accounts API against Postgres', { skip: !DB_URL && 'DATABASE_URL not set' }, async (t) => {
   // Use a throwaway database so tests never touch real accounts.

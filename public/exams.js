@@ -500,6 +500,7 @@
       ...d.events.map((e) => ({
         at: e.at, type: e.type,
         text: e.type === 'run' ? `compiled ${qn(e.q)}${e.ok ? '' : ': did not compile'}`
+          : e.type === 'moved' ? `opened the exam on another device${e.device ? ` (${e.device}${e.ip ? `, ${e.ip}` : ''})` : ''}; the earlier one was closed`
           : e.type === 'check' ? `checked the examples for ${qn(e.q)}: ${e.passed} of ${e.total} passed`
             : `${{ away: 'left the page', paste: 'tried to paste', drop: 'tried to drop text in', copy: 'tried to copy' }[e.type] || e.type}${e.ms ? ` for ${duration(e.ms)}` : ''}`,
       })),

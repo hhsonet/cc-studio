@@ -172,7 +172,19 @@ async function main() {
   const server = http.createServer(app);
   // Only the networks in ALLOWED_NETS (and this computer) may connect at all: others are dropped before a single byte is read.
   const allowed = createNetAllow(process.env.ALLOWED_NETS);
-  if (allowed) server.on('connection', (socket) => { if (!allowed(socket.remoteAddress)) socket.destroy(); });
+  if (allowed) {
+    const told = new Map(); // address -> when we last said so, so one device retrying does not fill the log
+    server.on('connection', (socket) => {
+      if (allowed(socket.remoteAddress)) return;
+      const addr = socket.remoteAddress;
+      if (Date.now() - (told.get(addr) || 0) > 10 * 60 * 1000) {
+        if (told.size > 500) told.clear();
+        told.set(addr, Date.now());
+        console.error(`Refused a connection from ${addr}: it is not in ALLOWED_NETS (${process.env.ALLOWED_NETS}).`);
+      }
+      socket.destroy();
+    });
+  }
   const guards = db ? createGuards(db) : null;
   attachInteractive(server, {
     runner,
