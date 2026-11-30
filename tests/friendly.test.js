@@ -143,3 +143,15 @@ test('stats read from storage are sanitised', () => {
   assert.equal(F.cleanStats({ day: '2026-10-26', builds: 3, streak: 2, best: 1, last: 'ok' }).best, 2); // best is never below the streak
   assert.match(F.dayKey(new Date(2026, 0, 5)), /^2026-01-05$/);
 });
+
+test("a 'did you forget to #include' note makes the tip lead with the include", () => {
+  const note = { kind: 'note', msg: "'std::vector' is defined in header '<vector>'; did you forget to '#include <vector>'?" };
+  const tip = F.explainDiag({ kind: 'error', msg: "'vector' was not declared in this scope" }, note);
+  assert.match(tip, /'vector' needs #include <vector>/);
+  assert.doesNotMatch(tip, /using namespace/);
+  assert.match(F.explainDiag({ kind: 'error', msg: "'INT_MAX' was not declared in this scope" }, { kind: 'note', msg: "'INT_MAX' is defined in header '<climits>'; did you forget to '#include <climits>'?" }), /#include <climits>/);
+  assert.match(F.explainDiag({ kind: 'error', msg: "'vector' is not a member of 'std'" }, note), /#include <vector>/);
+  // without the note, or with an unrelated one, the old tips still apply
+  assert.match(F.explainDiag({ kind: 'error', msg: "'cout' was not declared in this scope" }), /std::cout/);
+  assert.match(F.explainDiag({ kind: 'error', msg: "'cout' was not declared in this scope" }, { kind: 'note', msg: 'declared here' }), /std::cout/);
+});

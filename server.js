@@ -85,7 +85,7 @@ function createApp({ runner, db, github = {}, logger = console } = {}) {
 
   // Accounts and cloud-saved files. Without a database the app still works, just without login.
   if (db) {
-    app.use('/api/classes', createClassesRouter({ db, logger }));
+    app.use('/api/classes', createClassesRouter({ db, logger, tokenKey: github.tokenKey, fetchImpl: github.fetchImpl }));
     // GitHub app settings: saved by an admin (Admin page), with the environment as the default.
     const settings = createSettingsStore({
       db,

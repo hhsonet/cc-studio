@@ -27,6 +27,16 @@ int main(void) {
 `,
 };
 
+// What a new, empty .c file starts with (the "new file" button).
+const NEW_C_TEMPLATE = `#include <stdio.h>
+
+int main() {
+    printf("Hello World! If it works, don't touch it.");
+
+    return 0;
+}
+`;
+
 // Earlier versions started with a Hello World that printed a random joke.
 const JOKE_MAIN_C = `#include <stdio.h>
 #include <stdlib.h>
@@ -573,7 +583,7 @@ function applyDiagnostics() {
     list.appendChild(e);
     return;
   }
-  for (const d of diags) {
+  for (const [i, d] of diags.entries()) {
     const row = document.createElement('div');
     row.className = 'drow';
     const kind = document.createElement('span');
@@ -582,7 +592,7 @@ function applyDiagnostics() {
     const msg = document.createElement('span');
     msg.className = 'msg';
     msg.textContent = d.msg;
-    const tipText = state.friendly && window.CCFriendly ? window.CCFriendly.explainDiag(d) : null;
+    const tipText = state.friendly && window.CCFriendly ? window.CCFriendly.explainDiag(d, diags[i + 1]) : null;
     if (tipText) {
       const tip = document.createElement('span');
       tip.className = 'tip';
@@ -837,6 +847,7 @@ function deleteFile(p) {
   const rest = Object.keys(state.files).filter((x) => x !== p);
   if (!rest.length) return;
   delete state.files[p];
+  if (window.CCGithub) window.CCGithub.noteDeleted(p); // so the next Push removes it from GitHub too
   editor.remove(p);
   diags = diags.filter((d) => d.file !== p);
   openFile(rest.sort()[0]);
@@ -877,7 +888,7 @@ nameInput.addEventListener('keydown', (e) => {
     return;
   }
   cancelAdd();
-  addFile(p, '');
+  addFile(p, /\.c$/i.test(p) ? NEW_C_TEMPLATE : '');
   if (editor) setTimeout(() => editor.focus(), 0); // so you can start typing in the new file straight away
 });
 
@@ -1133,7 +1144,8 @@ function splitCompileOutput(text) {
 function logCompile(text) {
   const F = state.friendly ? window.CCFriendly : null;
   let hideNotes = false;
-  for (const b of splitCompileOutput(text)) {
+  const blocks = splitCompileOutput(text);
+  for (const [i, b] of blocks.entries()) {
     if (b.kind === 'note') {
       if (hideNotes) continue;
     } else {
@@ -1143,7 +1155,7 @@ function logCompile(text) {
     for (const l of b.prefix) logLine(l, 'dim');
     logLine(b.lines[0], b.kind === 'error' ? 'err' : 'dim');
     for (const l of b.lines.slice(1)) logLine(l, 'dim');
-    const tip = F ? (b.kind === 'error' ? F.explainDiag(b) : b.kind === 'other' ? F.explainLine(b.lines[0]) : null) : null;
+    const tip = F ? (b.kind === 'error' ? F.explainDiag(b, blocks[i + 1]) : b.kind === 'other' ? F.explainLine(b.lines[0]) : null) : null;
     if (tip) logLine(`  ↳ ${tip}`, 'tip'); // after the code excerpt, so it reads as a comment on the whole error
   }
 }

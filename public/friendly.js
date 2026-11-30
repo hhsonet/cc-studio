@@ -97,9 +97,16 @@
     [/cannot find -l(\S+)/, (m) => `The library ${quote(m[1])} isn't available on this server.`],
   ];
 
-  /** Tip for one parsed diagnostic { kind, msg }, or null. Notes are never explained. */
-  function explainDiag(d) {
+  /**
+   * Tip for one parsed diagnostic { kind, msg }, or null. Notes are never explained. `next` is the
+   * diagnostic that follows it: gcc often adds "note: 'std::vector' is defined in header '<vector>';
+   * did you forget to '#include <vector>'?", which is the real cause, so the tip leads with it.
+   */
+  function explainDiag(d, next) {
     if (!d || d.kind === 'note') return null;
+    const inc = next && next.kind === 'note' ? /did you forget to '#include <([^>]+)>'/.exec(next.msg || '') : null;
+    const name = inc ? /^'([^']+)' was not declared|^'([^']+)' is not a member of/.exec(d.msg || '') : null;
+    if (name) return `${quote(name[1] || name[2])} needs #include <${inc[1]}> at the top of the file.`;
     for (const [re, build] of DIAG_RULES) {
       const m = re.exec(d.msg);
       if (m) return build(m, d.msg);
