@@ -38,9 +38,13 @@
           <button id="d-copy" class="btn" type="button">Copy</button>
         </div>
         <p id="d-msg" class="msg" role="status" hidden></p>
+        <div id="d-tabs" class="tabs" role="tablist" hidden>
+          <button id="tab-overview" class="tab" type="button" role="tab" data-tab="overview" aria-selected="true">Overview</button>
+          <button id="tab-progress" class="tab" type="button" role="tab" data-tab="progress" aria-selected="false">Progress</button>
+        </div>
       </section>
 
-      <section class="card">
+      <section class="card" data-pane="overview">
         <h2>Assignments and shared programs</h2>
         <p id="a-empty" class="muted" hidden></p>
         <ul id="a-list" class="list"></ul>
@@ -56,13 +60,33 @@
         <p id="a-hint" class="muted small" hidden>To send a single program, open it in the editor and click Share. For several files, the starter files come from your own saved files. Make a folder in the editor (while logged in), then pick it here. Students get a copy.</p>
       </section>
 
-      <section id="roster-card" class="card" hidden>
+      <section id="roster-card" class="card" data-pane="overview" hidden>
         <h2>Students <span id="r-count" class="muted"></span></h2>
         <p id="r-empty" class="muted" hidden>No students yet. Share the join code above.</p>
         <div class="table-wrap">
           <table id="r-table" hidden>
-            <thead><tr><th>Student</th><th>Joined</th><th>Last saved</th><th>Files</th><th></th></tr></thead>
+            <thead><tr><th>Student</th><th>GitHub</th><th>Joined</th><th>Last saved</th><th>Files</th><th></th></tr></thead>
             <tbody id="r-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="progress-card" class="card" data-pane="progress" hidden>
+        <div class="row">
+          <div class="grow">
+            <h2>Student progress</h2>
+            <p class="muted small">Saved work in cc-studio and activity in each student's linked GitHub repository. GitHub is read-only and refreshed at most every 5 minutes.</p>
+          </div>
+          <button id="p-refresh" class="btn" type="button">Refresh</button>
+        </div>
+        <p id="p-msg" class="msg" role="status" hidden></p>
+        <p id="p-loading" class="muted" hidden>Loading progress…</p>
+        <div id="p-tiles" class="tiles" hidden></div>
+        <p id="p-empty" class="muted" hidden>No students yet. Share the join code on the Overview tab.</p>
+        <div class="table-wrap">
+          <table id="p-table" class="progress" hidden>
+            <thead id="p-head"></thead>
+            <tbody id="p-body"></tbody>
           </table>
         </div>
       </section>

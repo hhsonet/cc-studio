@@ -8,6 +8,7 @@ const { Client } = require('pg');
 const { createDb } = require('../lib/db');
 const { createApp } = require('../server');
 const { hashPassword } = require('../lib/auth');
+const { encrypt } = require('../lib/crypto');
 
 const DB_URL = process.env.DATABASE_URL;
 test('classes, teachers and students', { skip: !DB_URL && 'DATABASE_URL not set' }, async (t) => {
@@ -18,7 +19,19 @@ test('classes, teachers and students', { skip: !DB_URL && 'DATABASE_URL not set'
   const url = new URL(DB_URL);
   url.pathname = `/${name}`;
   const db = await createDb(url.toString());
-  const server = http.createServer(createApp({ runner: {}, db, logger: { error() {} } }));
+  // Stands in for api.github.com: the progress tab reads each student's linked repository through it.
+  const tokenKey = Buffer.alloc(32, 7);
+  const githubCalls = [];
+  const fetchImpl = async (url) => {
+    githubCalls.push(url);
+    const json = (status, body) => ({ status, ok: status < 400, json: async () => body });
+    if (url.includes('/repos/octo/week-4/commits')) {
+      return json(200, [{ commit: { author: { date: new Date().toISOString() } } }, { commit: { author: { date: '2020-01-01T00:00:00Z' } } }]);
+    }
+    if (url.includes('/repos/octo/week-4/git/trees/')) return json(200, { tree: [{ type: 'blob', path: 'lab-1/main.c' }, { type: 'tree', path: 'lab-1' }] });
+    return json(404, { message: 'Not Found' });
+  };
+  const server = http.createServer(createApp({ runner: {}, db, logger: { error() {} }, github: { tokenKey: tokenKey.toString('base64'), fetchImpl } }));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => { server.close(); await db.close(); await admin.query(`DROP DATABASE ${name}`); await admin.end(); });
@@ -70,6 +83,12 @@ test('classes, teachers and students', { skip: !DB_URL && 'DATABASE_URL not set'
     assert.equal(tv.json.class.isTeacher, true);
     assert.equal(tv.json.class.code, klass.code);
     assert.equal(tv.json.class.students.length, 1);
+    // the roster shows each student's connected GitHub account and linked repository, never the token
+    assert.equal(tv.json.class.students[0].githubLogin, null);
+    await db.query('INSERT INTO github_links (user_id, github_login, token_enc, repo) VALUES ($1, $2, $3, $4)', [tv.json.class.students[0].id, 'octo', 'secret-token', 'week-4']);
+    const gv = await call('GET', `/api/classes/${klass.id}`, undefined, teacher.cookie);
+    assert.deepEqual([gv.json.class.students[0].githubLogin, gv.json.class.students[0].githubRepo], ['octo', 'week-4']);
+    assert.doesNotMatch(JSON.stringify(gv.json), /secret-token/);
     const sv = await call('GET', `/api/classes/${klass.id}`, undefined, stu.cookie);
     assert.equal(sv.json.class.isTeacher, false);
     assert.equal(sv.json.class.code, undefined);
@@ -103,6 +122,46 @@ test('classes, teachers and students', { skip: !DB_URL && 'DATABASE_URL not set'
     // starting again would replace their work: needs overwrite
     assert.equal((await call('POST', `/api/classes/${klass.id}/assignments/${assignment.id}/start`, {}, stu.cookie)).status, 409);
     assert.equal((await call('POST', `/api/classes/${klass.id}/assignments/${assignment.id}/start`, { overwrite: true }, stu.cookie)).status, 200);
+  });
+
+  await t.test('progress: saved work in cc-studio and activity on GitHub, teacher only', async () => {
+    const url = `/api/classes/${klass.id}/progress`;
+    assert.equal((await call('GET', url, undefined, stu.cookie)).status, 403);
+    assert.equal((await call('GET', url, undefined, teacher2.cookie)).status, 404);
+    assert.equal((await call('GET', url)).status, 401);
+
+    // stu started "Lab 1" and has not changed it; their GitHub token is stored encrypted like in production
+    await db.query('UPDATE github_links SET token_enc = $2 WHERE user_id = $1', [stu.id, encrypt(tokenKey, 'gho_real')]);
+    let r = await call('GET', url, undefined, teacher.cookie);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.assignments.map((a) => a.title), ['Lab 1']); // shared programs are not work to hand in
+    const s1 = r.json.students.find((x) => x.id === stu.id);
+    assert.equal(s1.studio.items[0].status, 'started');
+    assert.equal(s1.studio.edited, 0);
+    assert.equal(s1.github.state, 'ok');
+    assert.equal(s1.github.commits, 2);
+    assert.equal(s1.github.last7, 1);
+    assert.deepEqual(s1.github.onGithub, ['lab-1']);
+    assert.doesNotMatch(JSON.stringify(r.json), /gho_real|token/i);
+
+    // editing the starter code counts as work done; GitHub answers come from the 5-minute cache
+    const ws = (await call('GET', '/api/workspace', undefined, stu.cookie)).json.workspace;
+    ws.files['lab-1/main.c'] = 'int main(void){return 42;}';
+    await call('PUT', '/api/workspace', { workspace: ws }, stu.cookie);
+    const before = githubCalls.length;
+    r = await call('GET', url, undefined, teacher.cookie);
+    assert.equal(r.json.students[0].studio.items[0].status, 'edited');
+    assert.equal(githubCalls.length, before);
+    await call('GET', `${url}?refresh=1`, undefined, teacher.cookie);
+    assert.ok(githubCalls.length > before);
+
+    // a student with no GitHub link is reported as such
+    await call('POST', '/api/classes/join', { code: klass.code }, stu2.cookie);
+    r = await call('GET', url, undefined, teacher.cookie);
+    const s2 = r.json.students.find((x) => x.id === stu2.id);
+    assert.equal(s2.github.state, 'not-connected');
+    assert.equal(s2.studio.items[0].status, 'none');
+    await call('DELETE', `/api/classes/${klass.id}/membership`, undefined, stu2.cookie); // keep the later tests' roster as it was
   });
 
   await t.test('teacher shares a single program from the editor', async () => {
