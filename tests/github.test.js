@@ -90,6 +90,9 @@ function fakeGithub() {
       entries.push({ path: 'README.md', type: 'blob', sha: 'blob:README.md', size: 10 }, { path: 'img/logo.c', type: 'blob', sha: 'blob:img/logo.c', size: 4 }, { path: 'src', type: 'tree', sha: 'x' });
       return reply(200, { sha: repo.treeSha, tree: entries, truncated: false });
     }
+    if (/^\/git\/trees\/t\d+$/.test(rest) && u.search === '?recursive=1') {
+      return reply(200, { sha: repo.treeSha, truncated: false, tree: Object.keys(repo.files).map((path) => ({ path, type: 'blob', sha: `blob:${path}` })) });
+    }
     if (rest.startsWith('/git/blobs/')) {
       const p = decodeURIComponent(rest.slice('/git/blobs/'.length)).replace(/^blob:/, '');
       const text = p === 'img/logo.c' ? 'ab\u0000c' : repo.files[p] ?? 'readme';
@@ -98,7 +101,7 @@ function fakeGithub() {
     if (rest === '/git/trees' && gh.readOnly) return reply(403, { message: 'Resource not accessible by integration' });
     if (rest === '/git/trees') {
       const merged = { ...repo.files };
-      for (const e of body.tree) merged[e.path] = e.content;
+      for (const e of body.tree) { if (e.sha === null) delete merged[e.path]; else merged[e.path] = e.content; }
       const same = JSON.stringify(merged) === JSON.stringify(repo.files);
       repo.pending = { merged, sha: same ? repo.treeSha : `t${repo.commits.length}` };
       return reply(201, { sha: repo.pending.sha });
@@ -273,6 +276,30 @@ test('GitHub connect and export', { skip: !DB_URL && 'DATABASE_URL not set' }, a
     const other = await call(on.base, 'POST', '/api/signup', { email: 'hist@example.com', password: 'password-123', fullName: 'Test User' });
     assert.equal((await call(on.base, 'GET', '/api/github/commits', undefined, other.cookie)).status, 409); // not connected
     assert.equal((await call(on.base, 'GET', '/api/github/commits')).status, 401);
+  });
+
+  await t.test('push removes files named in deleted, and only those', async () => {
+    const repo = gh.repos.get('proj');
+    assert.equal(repo.files['NOTES.md'], '# Notes');
+    const before = repo.commits.length;
+    // a bad list is refused
+    assert.equal((await api('POST', '/export', { files, deleted: 'NOTES.md' })).status, 400);
+    assert.equal((await api('POST', '/export', { files, deleted: ['../x.c'] })).status, 400);
+    assert.equal((await api('POST', '/export', { files, deleted: ['logo.png'] })).status, 400);
+    // omitting a file is not deleting it
+    const keep = await api('POST', '/export', { files: { 'main.c': repo.files['main.c'] } });
+    assert.equal(keep.json.unchanged, true);
+    assert.equal(repo.files['NOTES.md'], '# Notes');
+    // naming it removes it; a path that is not in the repository is ignored; a file that is still being pushed is not removed
+    const r = await api('POST', '/export', { files: { 'main.c': repo.files['main.c'] }, deleted: ['NOTES.md', 'never/there.c', 'main.c'], message: 'Remove notes' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.removed, ['NOTES.md']);
+    assert.equal(repo.files['NOTES.md'], undefined);
+    assert.equal(repo.files['main.c'], 'int main(void){return 1;}');
+    assert.equal(repo.files['src/util.h'], '#pragma once'); // everything else stays
+    assert.equal(repo.commits.length, before + 1);
+    repo.files['NOTES.md'] = '# Notes'; // put it back for the tests below
+    repo.log.pop(); repo.commits.pop();
   });
 
   await t.test('pull: list repositories and fetch the linked repository\'s source files', async () => {

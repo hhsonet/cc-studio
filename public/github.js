@@ -106,6 +106,7 @@
       // Files that exist only here are kept. The Console names every file that was overwritten.
       const replaced = Object.keys(remote).filter((p) => local[`${folder}/${p}`] !== undefined && local[`${folder}/${p}`] !== remote[p]);
       api.applyFolder(folder, remote);
+      setPending((readDeleted()[repoKey()] || []).filter((p) => remote[p] === undefined)); // pulled back, so no longer deleted
       const n = Object.keys(remote).length;
       const s = (k) => (k === 1 ? '' : 's');
       api.log(`GitHub: pulled ${n} file${s(n)} from ${r.json.repo} into ${folder}/`);
@@ -120,6 +121,37 @@
   }
 
   // ---- Push: a small dialog for the commit message ----
+
+  // Files deleted in the editor, remembered (per repository, in this browser) until the next push removes them
+  // from GitHub too. Without this a push could not tell "deleted here" from "never pulled".
+  const DEL_KEY = 'cc.ghDeleted';
+  const repoKey = () => `${status.login}/${status.repo}`;
+  function readDeleted() {
+    try { const v = JSON.parse(localStorage.getItem(DEL_KEY)); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+  }
+  function writeDeleted(map) {
+    try { localStorage.setItem(DEL_KEY, JSON.stringify(map)); } catch { /* storage blocked: the deletion just is not remembered */ }
+  }
+  function pendingDeletes() {
+    if (!status || !status.repo) return [];
+    const have = filesToPush();
+    return (readDeleted()[repoKey()] || []).filter((p) => have[p] === undefined);
+  }
+  function setPending(list) {
+    if (!status || !status.repo) return;
+    const map = readDeleted();
+    if (list.length) map[repoKey()] = list; else delete map[repoKey()];
+    writeDeleted(map);
+  }
+  /** app.js calls this when a file is deleted in the editor. */
+  function noteDeleted(path) {
+    if (!status || !status.repo || !status.connected) return;
+    const prefix = `${folderFor(status.repo)}/`;
+    if (!path.startsWith(prefix)) return;
+    const rel = path.slice(prefix.length);
+    const list = (readDeleted()[repoKey()] || []).filter((p) => p !== rel);
+    setPending([...list, rel]);
+  }
 
   /** Only the repository's own folder is ever pushed, with the folder name stripped. */
   function filesToPush() {
@@ -139,8 +171,9 @@
     link.textContent = `${status.login}/${status.repo}`;
     link.href = `https://github.com/${encodeURIComponent(status.login)}/${encodeURIComponent(status.repo)}`;
     const count = Object.keys(filesToPush()).length;
+    const gone = pendingDeletes().length;
     $('gh-what').textContent = count
-      ? `Pushes the folder "${folder}/" (${count} file${count === 1 ? '' : 's'}). Its files become the repository root.`
+      ? `Pushes the folder "${folder}/" (${count} file${count === 1 ? '' : 's'}${gone ? `, and removes ${gone} deleted file${gone === 1 ? '' : 's'}` : ''}). Its files become the repository root.`
       : `There is no folder called "${folder}/" here yet. Pull first to bring the repository in, or create a folder with that name and add your files.`;
     $('gh-export').disabled = count === 0;
     show('gh-error', '');
@@ -175,7 +208,8 @@
       const files = filesToPush();
       if (Object.keys(files).length === 0) return show('gh-error', `There are no files in "${folderFor(status.repo)}/" to push.`);
       pushBusy(true, Object.keys(files).length);
-      const r = await call('POST', '/export', { files, message: $('gh-message').value });
+      const deleted = pendingDeletes();
+      const r = await call('POST', '/export', { files, deleted, message: $('gh-message').value });
       if (!r.ok) {
         if (r.json && (r.json.needsConnect || r.json.needsRepo)) return await lostLink(r.json.error);
         return show('gh-error', (r.json && r.json.error) || 'Could not push.');
@@ -189,7 +223,10 @@
       link.textContent = r.json.repo;
       out.append(r.json.unchanged ? 'Nothing changed since the last push: ' : 'Pushed to ', link);
       out.hidden = false;
+      setPending([]); // the deletions are now on GitHub (or the files were never there)
       const n = Object.keys(files).length;
+      const gone = (r.json.removed || []).length;
+      if (gone) api.log(`GitHub: removed ${gone} deleted file${gone === 1 ? '' : 's'} from ${r.json.repo}: ${r.json.removed.join(', ')}`);
       api.log(r.json.unchanged
         ? `GitHub: nothing to push to ${r.json.repo} (no changes)`
         : `GitHub: pushed ${n} file${n === 1 ? '' : 's'} to ${r.json.repo}${$('gh-message').value.trim() ? ` · "${$('gh-message').value.trim()}"` : ''}`);
@@ -417,5 +454,5 @@
     $('gh-dialog').addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
   }
 
-  window.CCGithub = { init, setUser, loadHistory };
+  window.CCGithub = { init, setUser, loadHistory, noteDeleted };
 })();
