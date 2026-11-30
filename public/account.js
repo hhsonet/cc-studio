@@ -420,8 +420,34 @@
     return true;
   }
 
+  /**
+   * /?viewexam=<examId>:<studentId> (the exam's teacher): the answers that count, one file per question (exam-483920-2021001/Q1.c ...),
+   * as a throwaway copy the teacher can read, run and change without anything being saved.
+   */
+  async function openExamAnswers(examId, uid) {
+    const r = await call('GET', `/exams/${examId}/attempts/${uid}`);
+    if (!r.ok) {
+      setStatus((r.json && r.json.error) || 'Could not open that exam answer', 'err');
+      return false;
+    }
+    const { student, questions, answers, exam, folder } = r.json;
+    const files = {};
+    questions.forEach((q, i) => { files[`${folder}/Q${i + 1}.${q.language === 'cpp' ? 'cpp' : 'c'}`] = typeof answers[q.id] === 'string' ? answers[q.id] : (q.starter || ''); });
+    viewing = true;
+    $('share').hidden = true;
+    if (window.CCGithub) window.CCGithub.setUser(null);
+    const name = student.fullName || student.username || student.email;
+    api.enterViewOnly(`Viewing ${name}'s answers to "${exam.title}" (${exam.className}), the ones that count. This is a read-only copy: you can run and edit it, but nothing here is saved.`);
+    applying = true;
+    try { api.setWorkspace({ files, open: Object.keys(files)[0] }); } finally { applying = false; }
+    setStatus('');
+    return true;
+  }
+
   /** /?view=<classId>:<studentId> (teachers): show that student's files as a throwaway copy. */
   async function openStudentView() {
+    const ex = /^(\d+):(\d+)$/.exec(new URLSearchParams(window.location.search).get('viewexam') || '');
+    if (ex) { await openExamAnswers(ex[1], ex[2]); return true; } // either way, stay out of the way of the teacher's own work
     const m = /^(\d+):(\d+)$/.exec(new URLSearchParams(window.location.search).get('view') || '');
     if (!m) return false;
     const r = await call('GET', `/classes/${m[1]}/students/${m[2]}/workspace`);

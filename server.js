@@ -175,6 +175,8 @@ async function main() {
     activity: app.locals.activity,
     // A compile of an exam file during an exam goes into that sitting's record (how often each answer was compiled).
     onRunDone: app.locals.exams ? (u, run) => app.locals.exams.noteRun(u.id, run) : null,
+    // While a student's exam is running, the editor compiles only the exam's own files.
+    beforeRun: app.locals.exams ? (u, run) => app.locals.exams.runBlock(u.id, run) : null,
     // Behind Caddy on the same host the real client IP is in X-Forwarded-For; only believe it
     // from loopback, otherwise anyone could dodge the per-IP limits by spoofing it.
     trustLoopbackProxy: process.env.TRUST_PROXY !== 'false',

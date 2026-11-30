@@ -613,3 +613,27 @@ test('a run by a signed-in person counts in their activity; an invalid one or an
     assert.deepEqual(recorded, [[7, 'run']]);
   } finally { me.close(); anon.close(); await srv.close(); }
 });
+
+test('beforeRun: a refused run says why and never starts; the others run', async () => {
+  const asked = [];
+  const srv = await startServer({
+    runner: fakeRunner(),
+    attachOptions: {
+      identify: async () => ({ id: 7 }),
+      beforeRun: async (u, run) => { asked.push([u.id, run.exam, run.entry]); return run.exam === 5 ? null : 'You have an exam in progress.'; },
+    },
+  });
+  const c = connect(srv.wsUrl);
+  try {
+    await c.opened;
+    c.send({ ...goodRun });
+    const refused = await c.next((m) => m.type === 'error');
+    assert.equal(refused.code, 'exam');
+    assert.match(refused.message, /exam in progress/);
+    assert.ok(!c.seen.some((m) => m.type === 'started'));
+    c.send({ ...goodRun, exam: 5 });
+    await c.next((m) => m.type === 'started');
+    assert.equal(asked.length, 2);
+    assert.deepEqual(asked[1].slice(0, 2), [7, 5]);
+  } finally { c.close(); await srv.close(); }
+});

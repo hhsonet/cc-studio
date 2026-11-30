@@ -7,9 +7,22 @@
   <title>cc-studio</title>
   <link rel="stylesheet" href="fonts.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="examchip.css">
 </head>
 <body>
   <div class="app">
+    <!-- Shown while an exam is open (public/exam.js): the very top of the page, above the editor's own bar -->
+    <div id="exam-bar" class="exam-bar" hidden>
+      <span class="exam-tag">EXAM</span>
+      <span id="exam-name" class="exam-name"></span>
+      <span id="exam-note" class="exam-note" role="status"></span>
+      <span class="grow"></span>
+      <span id="exam-sub" class="exam-sub" role="status"></span>
+      <span id="exam-save" class="exam-save" role="status"></span>
+      <span id="exam-clock" class="exam-clock" role="timer" title="Time left">--:--</span>
+      <button id="exam-submit" class="primary" type="button">Submit exam</button>
+    </div>
+
     <header class="topbar">
       <button id="toggle-side" class="sidebtn js-toggle-side" type="button" title="Toggle sidebar" aria-label="Toggle sidebar" aria-expanded="true">
         <span class="sideicon"><span></span></span>
@@ -43,18 +56,6 @@
     </header>
 
     <div id="view-banner" class="view-banner" role="status" hidden></div>
-
-    <!-- Shown while an exam is open (public/exam.js) -->
-    <div id="exam-bar" class="exam-bar" hidden>
-      <span class="exam-tag">EXAM</span>
-      <span id="exam-name" class="exam-name"></span>
-      <span id="exam-note" class="exam-note" role="status"></span>
-      <span class="grow"></span>
-      <span id="exam-sub" class="exam-sub" role="status"></span>
-      <span id="exam-save" class="exam-save" role="status"></span>
-      <span id="exam-clock" class="exam-clock" role="timer" title="Time left">--:--</span>
-      <button id="exam-submit" class="primary" type="button">Submit exam</button>
-    </div>
 
     <div class="body">
       <aside id="sidebar" class="sidebar" aria-label="Project files">
@@ -339,6 +340,7 @@
   <script src="format-config.js"></script>
   <script src="avatar.js"></script>
   <script src="exam.js"></script>
+  <script src="examchip.js"></script>
   <script src="account.js"></script>
   <script src="github.js"></script>
   <script src="resize.js"></script>

@@ -1,0 +1,12 @@
+/* The exam chip in the top bar (public/examchip.js) */
+.exam-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 420px; padding: 4px 6px 4px 10px; border: 1px solid var(--bd2); border-radius: 999px; background: var(--bg2); color: var(--fg); font: 500 13px var(--sans); white-space: nowrap; flex: 0 1 auto; min-width: 0; }
+.ec-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--mu2); }
+.ec-text { overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.ec-go { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--acbg); color: var(--ac2); text-decoration: none; font-weight: 600; font-size: 12px; }
+.ec-go:hover { filter: brightness(1.1); }
+.ec-live { border-color: #e0a96f; }
+.ec-live .ec-dot { background: #e0a96f; animation: ec-pulse 1.6s ease-in-out infinite; }
+.ec-open .ec-dot { background: var(--ok, #39d353); }
+@keyframes ec-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .ec-live .ec-dot { animation: none; } }
+@media (max-width: 600px) { .exam-chip { max-width: 70vw; } .ec-text { max-width: 36vw; } }

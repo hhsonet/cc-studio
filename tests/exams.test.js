@@ -242,6 +242,13 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     assert.equal(a.json.questions[0].hiddenTests, 1);
     assert.equal(a.json.questions[0].starter, '// start here\n');
     assert.ok(!JSON.stringify(a.json).includes('"B"'), 'a hidden test must not reach the student');
+    // The answers live in a folder named from the exam's random code and the student's ID (or username without one).
+    const { code: examCode } = (await db.query('SELECT code FROM exams WHERE id = $1', [examId])).rows[0];
+    assert.match(examCode, /^exam-\d{6}$/);
+    assert.equal(a.json.folder, `${examCode}-u${ann.id}`); // no student ID and no username yet
+    await db.query("UPDATE users SET student_id = '2021/001 x' WHERE id = $1", [ann.id]);
+    assert.equal((await call('POST', `/api/exams/${examId}/start`, {}, ann.cookie)).json.folder, `${examCode}-2021_001_x`);
+    assert.equal((await call('GET', `/api/exams/${examId}/attempts/${ann.id}`, undefined, teacher.cookie)).json.folder, `${examCode}-2021_001_x`);
     const left = Date.parse(a.json.deadlineAt) - Date.parse(a.json.serverNow);
     assert.ok(left > 29 * 60 * 1000 && left <= 30 * 60 * 1000);
     const again = await call('POST', `/api/exams/${examId}/start`, {}, ann.cookie);
@@ -457,9 +464,9 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     assert.equal((await put('int main(void) {')).status, 200);
     assert.equal((await put('int main(void) { return 0; }')).status, 200); // a small change within 10 s: no new snapshot
     assert.equal((await put(`int main(void) {\n${'    puts("x");\n'.repeat(25)}}`)).status, 200);
-    await exams.noteRun(bob.id, { entry: 'q1/main.c', ok: false });
+    await exams.noteRun(bob.id, { entry: 'exam-123456-ann/Q1.c', ok: false });
     await exams.noteRun(bob.id, { entry: 'notes/other.c', ok: true }); // not an exam file: ignored
-    await exams.noteRun(ann.id, { entry: 'q1/main.c', ok: true }); // her time is up: ignored
+    await exams.noteRun(ann.id, { entry: 'exam-123456-ann/Q1.c', ok: true }); // her time is up: ignored
 
     const h = await call('GET', `/api/exams/${examId}/attempts/${bob.id}/history`, undefined, teacher.cookie);
     assert.equal(h.status, 200);

@@ -420,6 +420,7 @@ async function initMonaco() {
       instance.focus();
     },
     setFont(fs) { instance.updateOptions({ fontSize: fs, lineHeight: Math.round(fs * 1.7) }); },
+    setReadOnly(on, why) { instance.updateOptions({ readOnly: on, readOnlyMessage: { value: why || 'The editor is read-only.' } }); },
     /** Apply state.indent to the editor and to every open model. */
     setIndent() {
       instance.updateOptions({ autoIndent: state.indent.auto ? 'full' : 'none', tabSize: state.indent.size, insertSpaces: true, detectIndentation: false });
@@ -550,6 +551,7 @@ function initFallback() {
       ta.setSelectionRange(before, before);
     },
     setFont(fs) { ta.style.fontSize = `${fs}px`; ta.style.lineHeight = `${Math.round(fs * 1.7)}px`; },
+    setReadOnly(on) { ta.readOnly = on; },
     setIndent() { ta.style.tabSize = state.indent.size; },
     async format() {
       const before = ta.value;
@@ -1194,7 +1196,32 @@ function exitRow(m) {
   }
 }
 
+// ---- An exam is running (public/examchip.js tells us): the regular editor is switched off, in this tab and any other ----
+
+let examLock = null; // { id, title } while a student's exam is running somewhere else
+function applyExamLock(sitting) {
+  if (examHooks || viewOnly) return; // the exam's own editor, or someone's files opened for reading
+  examLock = sitting ? { id: sitting.id, title: sitting.title } : null;
+  const banner = $('view-banner');
+  if (examLock) {
+    banner.replaceChildren(`You have an exam in progress: "${examLock.title}". The editor is switched off until its time is up. `);
+    const a = document.createElement('a');
+    a.href = `/?exam=${examLock.id}`;
+    a.textContent = 'Go to the exam';
+    banner.append(a);
+    banner.hidden = false;
+    if (phase !== 'idle') stop();
+  } else {
+    banner.hidden = true;
+  }
+  $('run').disabled = Boolean(examLock);
+  editorReady.then(() => editor.setReadOnly(Boolean(examLock), examLock ? 'An exam is in progress, so the editor is switched off.' : ''));
+}
+window.addEventListener('exam:sitting', (e) => applyExamLock(e.detail));
+if (window.CCSitting !== undefined) applyExamLock(window.CCSitting);
+
 function runClicked() {
+  if (examLock) return;
   if (phase === 'idle') run();
   else stop();
 }
@@ -1270,7 +1297,7 @@ async function run() {
     $('stdin').focus();
   };
 
-  socket.onopen = () => socket.send(JSON.stringify({ type: 'run', language, files, entry: path }));
+  socket.onopen = () => socket.send(JSON.stringify({ type: 'run', language, files, entry: path, ...(examHooks && examHooks.examId ? { exam: examHooks.examId } : {}) }));
   socket.onmessage = (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }

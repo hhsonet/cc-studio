@@ -2,7 +2,7 @@
 
 // Sitting an exam in the editor (/?exam=ID). app.js hands in a few callbacks through CCExam.init; account.js calls
 // CCExam.start(id) once it knows who is signed in. While an exam is open:
-//   - the editor holds only the exam's files (q1/main.c, q2/main.cpp, ...); nothing is saved to this browser or to the
+//   - the editor holds only the exam's files (exam-483920-2021001/Q1.c, Q2.cpp, ...); nothing is saved to this browser or to the
 //     student's own workspace, and GitHub and sharing are off (account.js)
 //   - answers are saved to the exam every couple of seconds, and sent again when the exam is submitted
 //   - the clock is the server's: the page counts down to a deadline the server fixed, and submits when it reaches zero
@@ -37,7 +37,8 @@
     for (const k of kids) if (k != null) n.append(k);
     return n;
   }
-  const fileFor = (q, i) => `q${i + 1}/main.${q.language === 'cpp' ? 'cpp' : 'c'}`;
+  // The exam's folder ("exam-483920-2021001", from the server) holds one file per question: Q1.c, Q2.cpp ...
+  const fileFor = (folder, q, i) => `${folder}/Q${i + 1}.${q.language === 'cpp' ? 'cpp' : 'c'}`;
   const clock = (ms) => {
     const s = Math.max(0, Math.ceil(ms / 1000));
     const p = (n) => String(n).padStart(2, '0');
@@ -60,7 +61,7 @@
     const pathOf = {};
     const qidOf = {};
     paper.questions.forEach((q, i) => {
-      const path = fileFor(q, i);
+      const path = fileFor(paper.folder, q, i);
       pathOf[q.id] = path;
       qidOf[path] = q.id;
       files[path] = typeof paper.answers[q.id] === 'string' ? paper.answers[q.id] : (q.starter || STARTERS[q.language] || '');
@@ -74,7 +75,7 @@
       // The last submission: it is the one that counts. `submitted` is null until the student presses Submit.
       submittedAt: paper.submittedAt, count: paper.submissionCount || 0, submitted: paper.submitted,
     };
-    host.enter(files, pathOf[S.current], { changed, opened, pasted });
+    host.enter(files, pathOf[S.current], { changed, opened, pasted, examId: S.id });
     showChrome();
     renderPane();
     host.showPanel('exam');
@@ -393,11 +394,12 @@
       report({ type: kind, ...(text && { n: text.length }) });
       note(message);
     };
-    ed.addEventListener('paste', block('paste', 'Pasting is turned off during the exam.'), true);
-    ed.addEventListener('drop', block('drop', 'Dropping text into the editor is turned off during the exam.'), true);
-    ed.addEventListener('dragover', (e) => e.preventDefault(), true);
+    // Pasting and dropping are blocked on the whole page (the Input box under the editor too), not only in the editor.
+    document.addEventListener('paste', block('paste', 'Pasting is turned off during the exam.'), true);
+    document.addEventListener('drop', block('drop', 'Dropping text is turned off during the exam.'), true);
+    document.addEventListener('dragover', (e) => e.preventDefault(), true);
     // Pasting and dropping by any route that still reaches the editor as an input (some keyboards, middle-click).
-    ed.addEventListener('beforeinput', (e) => {
+    document.addEventListener('beforeinput', (e) => {
       if (S.over || !/^insertFrom(Paste|Drop|Yank)$/.test(e.inputType)) return;
       e.preventDefault();
       e.stopPropagation();

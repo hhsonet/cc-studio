@@ -322,6 +322,7 @@
         deviceCell(s),
         el('td', null, started ? el('div', { className: 'actions-cell' },
           button('Review', 'small', () => showReview(exam.id, s.id)),
+          el('a', { className: 'btn small', href: `/?viewexam=${exam.id}:${s.id}`, title: 'Open their answers in the editor to read and run them', textContent: 'View / run code' }),
           button('+ Time', 'small', () => giveTime(exam.id, s, () => showResults(exam.id)))) : null)));
     }
   }
@@ -393,6 +394,7 @@
       el('div', { className: 'grow' },
         el('h3', { textContent: who(s) }),
         el('p', { className: 'muted small', textContent: `Started ${fmtDateTime(s.startedAt)} · ${done ? `submitted ${fmtDateTime(s.submittedAt)}${s.autoSubmitted ? ' (time ran out)' : ''}` : `still sitting, ends ${fmtDateTime(s.deadlineAt)}`} · total ${pts(d.total)} / ${d.totalPoints}` })),
+      el('a', { className: 'btn', href: `/?viewexam=${examId}:${uid}`, title: 'Open the answers that count in the editor to read, run and try them. Nothing is saved.', textContent: 'View / run code' }),
       button('← All students', '', () => showResults(examId)),
       done ? button('Mark again', '', async () => {
         const g = await call('POST', `/exams/${examId}/attempts/${uid}/regrade`, {});
@@ -498,6 +500,32 @@
 
   // ---- Replay: how one answer was written ----
 
+  const REPLAY_SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
+  const REPLAY_STEP_MS = 1000; // at 1×, one step a second
+  let replaySpeed = 1; // kept from one answer to the next
+  let replayMarks = true;
+
+  /**
+   * One step as lines: the lines the step added are green (+), and the ones it removed or replaced stay in place in red (-).
+   * Only the stretch between the first and the last line that differ is marked.
+   */
+  function changeLines(before, after) {
+    const a = before.split('\n');
+    const b = after.split('\n');
+    let p = 0;
+    while (p < a.length && p < b.length && a[p] === b[p]) p++;
+    let ea = a.length;
+    let eb = b.length;
+    while (ea > p && eb > p && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+    const line = (text, kind) => el('span', { className: `x-line${kind ? ` x-${kind}` : ''}`, textContent: text === '' ? ' ' : text });
+    return [
+      ...b.slice(0, p).map((t) => line(t)),
+      ...a.slice(p, ea).map((t) => line(t, 'removed')),
+      ...b.slice(p, eb).map((t) => line(t, 'added')),
+      ...b.slice(eb).map((t) => line(t)),
+    ];
+  }
+
   const histories = new Map(); // `${examId}:${uid}` -> Promise of the snapshots
   function replayBox(examId, uid, q, d) {
     const box = el('details', { className: 'x-replay' }, el('summary', { textContent: 'Replay how this answer was written' }));
@@ -513,35 +541,59 @@
       const start = Date.parse(d.student.startedAt);
       const runs = d.events.filter((e) => e.type === 'run' && String(e.q) === String(q.id));
       const aways = d.events.filter((e) => e.type === 'away');
-      const slider = el('input', { type: 'range', min: 0, max: snaps.length - 1, value: snaps.length - 1, step: 1, className: 'x-slider' });
+      const slider = el('input', { type: 'range', min: 0, max: snaps.length - 1, value: snaps.length - 1, step: 1, className: 'x-slider', 'aria-label': 'Step of the replay' });
       const info = el('p', { className: 'x-replay-info' });
       const pre = el('pre', { className: 'x-code x-replay-code' });
+      const marks = el('input', { type: 'checkbox', checked: replayMarks });
+      const last = snaps.length - 1;
+      const at = () => Number(slider.value);
       const show = () => {
-        const i = Number(slider.value);
+        const i = at();
         const cur = snaps[i];
-        const prevLen = i ? snaps[i - 1].code.length : (q.starter || '').length;
+        const before = i ? snaps[i - 1].code : (q.starter || '');
+        const prevLen = before.length;
         const t = Date.parse(cur.at);
         const grow = cur.code.length - prevLen;
         const since = i ? Math.round((t - Date.parse(snaps[i - 1].at)) / 1000) : Math.round((t - start) / 1000);
         const compiled = runs.filter((e) => Date.parse(e.at) <= t).length;
         const awayBefore = aways.filter((e) => Date.parse(e.at) <= t).length;
-        info.textContent = `${i + 1} of ${snaps.length} · ${new Date(t).toLocaleTimeString()} (${duration(t - start)} into the exam) · `
+        info.textContent = `Step ${i + 1} of ${snaps.length} · ${new Date(t).toLocaleTimeString()} (${duration(t - start)} into the exam) · `
           + `${grow >= 0 ? '+' : ''}${grow} characters in ${since}s · compiled ${compiled}× so far · left the page ${awayBefore}× so far`;
         info.classList.toggle('x-warn', grow >= 250 && since <= 20);
-        pre.textContent = cur.code;
+        if (marks.checked) pre.replaceChildren(...changeLines(before, cur.code)); else pre.textContent = cur.code;
+        first.disabled = prev.disabled = i === 0;
+        next.disabled = end.disabled = i === last;
       };
-      slider.addEventListener('input', show);
+      const go = (i) => { slider.value = Math.max(0, Math.min(last, i)); show(); };
+      const stop = () => { clearTimeout(box.timer); box.timer = null; play.textContent = '▶ Play'; };
+      const tick = () => {
+        if (!box.isConnected) return stop();
+        if (at() >= last) return stop();
+        go(at() + 1);
+        if (at() >= last) return stop();
+        box.timer = setTimeout(tick, REPLAY_STEP_MS / replaySpeed); // the speed is read again each step, so it can change while playing
+      };
+      slider.addEventListener('input', () => { stop(); show(); });
+      marks.addEventListener('change', () => { replayMarks = marks.checked; show(); });
       const play = button('▶ Play', 'small', () => {
-        if (box.timer) { clearInterval(box.timer); box.timer = null; play.textContent = '▶ Play'; return; }
-        if (Number(slider.value) >= snaps.length - 1) slider.value = 0;
+        if (box.timer) return stop();
+        if (at() >= last) go(0);
         play.textContent = '❚❚ Pause';
-        box.timer = setInterval(() => {
-          if (Number(slider.value) >= snaps.length - 1 || !box.isConnected) { clearInterval(box.timer); box.timer = null; play.textContent = '▶ Play'; return; }
-          slider.value = Number(slider.value) + 1;
-          show();
-        }, 400);
+        box.timer = setTimeout(tick, REPLAY_STEP_MS / replaySpeed);
       });
-      box.append(el('div', { className: 'x-replay-bar' }, play, slider), info, pre);
+      const first = button('⏮', 'small', () => { stop(); go(0); });
+      const prev = button('◀ Back', 'small', () => { stop(); go(at() - 1); });
+      const next = button('Next ▶', 'small', () => { stop(); go(at() + 1); });
+      const end = button('⏭', 'small', () => { stop(); go(last); });
+      first.title = 'First step'; end.title = 'Last step (the final answer)';
+      prev.title = 'One step back (or press ← on the slider)'; next.title = 'One step forward (or press → on the slider)';
+      const speed = el('select', { 'aria-label': 'Playback speed', title: 'Playback speed: 1× is one step a second' });
+      for (const v of REPLAY_SPEEDS) speed.append(new Option(`${v}×`, String(v), false, v === replaySpeed));
+      speed.addEventListener('change', () => { replaySpeed = Number(speed.value); });
+      box.append(
+        el('div', { className: 'x-replay-bar' }, first, prev, play, next, end, slider),
+        el('div', { className: 'x-replay-opts' }, el('label', null, 'Speed ', speed), el('label', null, marks, ' Show what changed in each step')),
+        info, pre);
       show();
     });
     return box;
