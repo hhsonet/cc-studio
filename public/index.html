@@ -241,6 +241,29 @@
     </form>
   </dialog>
 
+  <dialog id="complete-dialog" class="auth-dialog" aria-labelledby="cp-title">
+    <form id="complete-form" novalidate>
+      <h2 id="cp-title">Complete your profile</h2>
+      <p id="cp-hello" class="auth-note"></p>
+      <p class="auth-note">Add your name so your teachers can recognize you. Only your full name is required.</p>
+      <label>Full name
+        <input id="cp-name" type="text" autocomplete="name" maxlength="80" spellcheck="false" placeholder="e.g. Ada Lovelace">
+      </label>
+      <label>Student ID <span class="auth-opt">(optional)</span>
+        <input id="cp-sid" type="text" autocomplete="off" maxlength="32" spellcheck="false" autocapitalize="off" placeholder="Leave empty if you don't have one">
+      </label>
+      <label id="cp-email-row">Email <span class="auth-opt">(optional)</span>
+        <input id="cp-email" type="email" autocomplete="email" maxlength="254" spellcheck="false" autocapitalize="off" placeholder="you@example.com">
+      </label>
+      <p id="cp-error" class="auth-error" role="alert" hidden></p>
+      <div class="auth-actions">
+        <button id="cp-later" type="button" class="ghost">Not now</button>
+        <button id="cp-save" type="submit" class="primary">Save</button>
+      </div>
+      <p class="auth-note">You can change these any time on your <a href="/profile">profile page</a>.</p>
+    </form>
+  </dialog>
+
   <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-title">
     <form id="auth-form" method="dialog" novalidate>
       <h2 id="auth-title">Log in</h2>

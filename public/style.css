@@ -354,3 +354,6 @@ body.resizing .sidebar, body.resizing .panel { transition: none; }
 /* GitHub profile picture inside an avatar circle (public/avatar.js). The initials sit underneath until it loads. */
 .avatar { position: relative; overflow: hidden; }
 .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+
+#complete-form > .auth-note:not(:last-child) { margin: 0 0 12px; }
+#complete-form > .auth-note:last-child { margin-top: 14px; }

@@ -190,6 +190,7 @@
       $('auth-dialog').close();
       renderButton();
       await syncAfterLogin();
+      maybeCompleteProfile();
     } catch {
       showError('Could not reach the server.');
     } finally {
@@ -289,7 +290,51 @@
       $('auth-dialog').close();
       renderButton();
       await syncAfterLogin();
+      maybeCompleteProfile();
     }, seconds * 1000);
+  }
+
+  // ---- Complete your profile: asked after sign-in when the account has no full name (GitHub sign-ups, older accounts) ----
+
+  const SNOOZE_MS = 7 * 24 * 3600 * 1000; // "Not now" hides the question for a week
+  const snoozeKey = () => `cc-studio:profile-snooze:${user.id}`;
+  const snoozed = () => { try { return Date.now() - Number(localStorage.getItem(snoozeKey())) < SNOOZE_MS; } catch { return false; } };
+  const snooze = () => { try { localStorage.setItem(snoozeKey(), String(Date.now())); } catch { /* storage blocked */ } };
+  let profileSaved = false;
+
+  function maybeCompleteProfile() {
+    if (!user || user.fullName || viewing || snoozed()) return;
+    if (document.querySelector('dialog[open]')) return; // never on top of another question
+    profileSaved = false;
+    $('cp-name').value = '';
+    $('cp-sid').value = '';
+    $('cp-email').value = '';
+    $('cp-email-row').hidden = Boolean(user.email);
+    $('cp-hello').textContent = `Welcome, ${user.username || user.email || 'there'}.`;
+    $('cp-error').hidden = true;
+    $('complete-dialog').showModal();
+    $('cp-name').focus();
+  }
+
+  async function submitProfile(e) {
+    e.preventDefault();
+    const err = (msg) => { $('cp-error').textContent = msg; $('cp-error').hidden = !msg; };
+    err('');
+    if ($('cp-name').value.trim().length < 2) { err('Enter your full name.'); $('cp-name').focus(); return; }
+    const btn = $('cp-save');
+    btn.disabled = true;
+    try {
+      const r = await call('PUT', '/profile', { fullName: $('cp-name').value, studentId: $('cp-sid').value, email: user.email ? '' : $('cp-email').value });
+      if (!r.ok) { err((r.json && r.json.error) || 'Could not save your details.'); return; }
+      user = r.json.user;
+      profileSaved = true;
+      $('complete-dialog').close();
+      renderButton();
+    } catch {
+      err('Could not reach the server.');
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   async function logout() {
@@ -323,6 +368,10 @@
     $('menu-login').addEventListener('click', () => { closeMenu(); openDialog(); });
     $('menu-logout').addEventListener('click', () => { closeMenu(); logout(); });
     $('auth-form').addEventListener('submit', submit);
+    $('complete-form').addEventListener('submit', submitProfile);
+    $('cp-later').addEventListener('click', () => $('complete-dialog').close());
+    $('complete-dialog').addEventListener('close', () => { if (!profileSaved && user) snooze(); }); // Not now, Esc or a click outside
+    $('complete-dialog').addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
     $('auth-switch').addEventListener('click', () => setMode(mode === 'login' ? 'signup' : 'login'));
     $('auth-logout').addEventListener('click', logout);
     for (const b of document.querySelectorAll('.auth-close')) b.addEventListener('click', () => $('auth-dialog').close());
@@ -346,6 +395,7 @@
     }
     if (user && (await openStudentView())) return;
     if (user) await syncAfterLogin();
+    maybeCompleteProfile();
   }
 
   /** /?view=<classId>:<studentId> (teachers): show that student's files as a throwaway copy. */
