@@ -289,8 +289,9 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     const ev = await call('POST', `/api/exams/${examId}/attempt/events`, { events: [{ type: 'away', ms: 4000 }, { type: 'paste', n: 12 }, { type: 'nonsense' }, { type: 'copy' }] }, ann.cookie);
     assert.equal(ev.status, 200);
     const stored = await db.query('SELECT events FROM exam_attempts WHERE user_id = $1', [ann.id]);
-    assert.deepEqual(stored.rows[0].events.map((e) => e.type), ['away', 'paste', 'copy']);
-    assert.equal(stored.rows[0].events[0].ms, 4000);
+    assert.deepEqual(stored.rows[0].events.map((e) => e.type), ['check', 'check', 'away', 'paste', 'copy']); // the two checks above are logged too
+    assert.deepEqual(stored.rows[0].events.slice(0, 2).map((e) => [e.q, e.passed, e.total]), [[String(qShout), 1, 1], [String(qShout), 0, 1]]);
+    assert.equal(stored.rows[0].events[2].ms, 4000);
   });
 
   await t.test('a student may submit again until the time is up; the last submission counts', async () => {

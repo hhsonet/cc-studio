@@ -491,10 +491,34 @@
       box.append(hist);
     }
 
-    const what = (e) => (e.type === 'run' ? `compiled Q${qIndex.get(String(e.q)) || '?'}${e.ok ? '' : ': did not compile'}`
-      : { away: 'left the page', paste: 'tried to paste', drop: 'tried to drop text in', copy: 'tried to copy' }[e.type] || e.type);
-    const log = d.events.map((e) => `${fmtDateTime(e.at)}  ${what(e)}${e.ms ? ` for ${duration(e.ms)}` : ''}`);
-    box.append(el('details', null, el('summary', { textContent: `Everything the page reported (${log.length})` }), el('pre', { className: 'x-log', textContent: log.join('\n') || 'Nothing.' })));
+    // One timeline: when they started, every compile and check, every submission, and what the page reported. Runs of the
+    // same thing in the same second (holding Ctrl+V) are shown once with a count.
+    const qn = (id) => `Q${qIndex.get(String(id)) || '?'}`;
+    const where = (x) => [x.ip, x.device].filter(Boolean).join(' · ');
+    const items = [
+      { at: s.startedAt, type: 'start', text: `started the exam${where({ ip: s.startIp, device: s.startDevice }) ? ` (${where({ ip: s.startIp, device: s.startDevice })})` : ''}` },
+      ...d.events.map((e) => ({
+        at: e.at, type: e.type,
+        text: e.type === 'run' ? `compiled ${qn(e.q)}${e.ok ? '' : ': did not compile'}`
+          : e.type === 'check' ? `checked the examples for ${qn(e.q)}: ${e.passed} of ${e.total} passed`
+            : `${{ away: 'left the page', paste: 'tried to paste', drop: 'tried to drop text in', copy: 'tried to copy' }[e.type] || e.type}${e.ms ? ` for ${duration(e.ms)}` : ''}`,
+      })),
+      ...(d.submissions || []).map((x, n) => ({
+        at: x.at, type: 'submit',
+        text: `${x.auto ? 'submitted by the server (time up)' : `submitted (#${n + 1})`}${where(x) ? ` (${where(x)})` : ''}`,
+      })),
+    ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    const log = [];
+    for (const it of items) {
+      const prev = log[log.length - 1];
+      if (prev && prev.text === it.text && prev.type === it.type && ['paste', 'copy', 'drop'].includes(it.type) && Math.abs(Date.parse(it.at) - Date.parse(prev.last)) <= 1500) { prev.n += 1; prev.last = it.at; } else log.push({ ...it, n: 1, last: it.at });
+    }
+    const stamp = (v) => new Date(v).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+    const lines = log.map((it) => `${stamp(it.at)}  ${it.text}${it.n > 1 ? `  ×${it.n}` : ''}`);
+    const count = (type) => items.filter((it) => it.type === type).length;
+    box.append(el('details', null,
+      el('summary', { textContent: `Full log: ${plural(count('run'), 'compile')}, ${plural(count('check'), 'check')}, ${plural(count('submit'), 'submission')}, and ${items.length - 1 - count('run') - count('check') - count('submit')} page reports` }),
+      el('pre', { className: 'x-log', textContent: lines.join('\n') || 'Nothing.' })));
     box.scrollIntoView({ block: 'start' });
   }
 
