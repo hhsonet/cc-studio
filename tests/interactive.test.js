@@ -12,7 +12,7 @@ const path = require('node:path');
 const WebSocket = require('ws');
 const { createApp, attachInteractive } = require('../server');
 const { createDockerRunner, buildDockerArgs, wrapperScript, compileCommand } = require('../lib/runner');
-const { validateRunBody, sourcesFor } = require('../lib/validate');
+const { validateRunBody, sourcesFor, definesMain, mainPathsOf } = require('../lib/validate');
 
 const quiet = { log() {}, error() {} };
 
@@ -167,7 +167,25 @@ test('compileCommand: compiles every source of the language, not headers or the 
     compileCommand('c', ['src/util.h', 'src/main.c', 'src/util.c', 'main.cpp']),
     "gcc -std=gnu17 -Wall -O1 -I/work -o /tmp/main 'src/main.c' 'src/util.c' -lm"
   );
-  assert.match(compileCommand('cpp', ['a.cpp', 'b.cc', 'c.c']), /g\+\+ .* 'a\.cpp' 'b\.cc'$/);
+  assert.match(compileCommand('cpp', ['a.cpp', 'b.cc', 'c.c']), /g\+\+ .* 'a\.cpp' 'b\.cc' -lm$/);
+});
+
+test('several files with main(): only the open one is built, plus helpers without main', () => {
+  const M = 'int main(void) { return 0; }\n';
+  const files = [
+    { path: 'w4/main.c', content: M }, { path: 'w4/second.c', content: 'int  main( int argc, char **argv ) { return 1; }' },
+    { path: 'w4/another.c', content: '#include <stdio.h>\nvoid main() {}' }, { path: 'w4/util.c', content: 'int add(int a, int b) { return a + b; }' },
+    { path: 'w4/note.c', content: '// int main() {}\n/* int main() {} */\nint helper(void) { return 0; }' },
+  ];
+  const paths = files.map((f) => f.path);
+  const mains = mainPathsOf(files);
+  assert.deepEqual([...mains].sort(), ['w4/another.c', 'w4/main.c', 'w4/second.c']);
+  assert.deepEqual(sourcesFor('c', paths, 'w4/second.c', mains).sort(), ['w4/note.c', 'w4/second.c', 'w4/util.c']);
+  assert.deepEqual(sourcesFor('c', paths, 'w4/util.c', mains).length, 5); // a helper is open: build everything
+  assert.deepEqual(sourcesFor('c', paths, undefined, mains).length, 5); // no entry: unchanged
+  assert.doesNotMatch(compileCommand('c', paths, 'w4/main.c', mains), /second\.c|another\.c/);
+  assert.equal(validateRunBody({ language: 'c', files, entry: 'w4/main.c' }).ok, true);
+  assert.ok(definesMain('static int main(void){}') && !definesMain('int mainly(void){}') && !definesMain('x = main_loop();'));
 });
 
 // ---------- docker args ----------
@@ -198,7 +216,7 @@ test('wrapper script: compiles, announces the result, then execs the program unb
   assert.match(c, /ulimit -S -t 10; ulimit -H -t 12/);
   // the CPU limit must be applied after compiling, not before
   assert.ok(c.indexOf('ulimit') > c.indexOf('CRRUN'));
-  assert.match(wrapperScript({ language: 'cpp', paths: ['main.cpp'], cpuSeconds: 10, compileSeconds: 20 }), /g\+\+ -std=gnu\+\+17/);
+  assert.match(wrapperScript({ language: 'cpp', paths: ['main.cpp'], cpuSeconds: 10, compileSeconds: 20 }), /g\+\+ -std=gnu\+\+20/);
 });
 
 // ---------- websocket protocol ----------

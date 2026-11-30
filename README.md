@@ -266,7 +266,7 @@ browser ──HTTPS / WSS──▶ reverse proxy (Caddy) ──▶ Node + Expres
 4. Your input is written to the program's stdin; output and the final exit status stream back.
 5. When the run ends, or the tab closes, the container is killed and the temp directory deleted.
 
-Compiler flags: `gcc -std=gnu17 -Wall -O1` for C (plus `-lm`), `g++ -std=gnu++17 -Wall -O1` for C++, with
+Compiler flags: `gcc -std=gnu17 -Wall -O1` for C (plus `-lm`), `g++ -std=gnu++20 -Wall -O1 -pthread` for C++ (plus `-lm`), with
 the project root and the open file's folder on the include path.
 
 Running code never touches the database: the files for a run are sent over the WebSocket, whether or not you
@@ -285,7 +285,7 @@ Every run happens in a container with:
 | Network | none (`--network none`) |
 | Privileges | all capabilities dropped, `no-new-privileges`, non-root user (`65534`) |
 | Filesystem | read-only root; your source mounted read-only; a 64 MB tmpfs for the binary |
-| Resources | 192 MB memory (no swap), 1 CPU, 64 processes, 256 open files |
+| Resources | 384 MB memory (no swap), 1 CPU, 64 processes, 256 open files |
 | CPU time | 10 s of CPU (waiting for your input costs nothing) |
 | Wall clock | 5 minutes per run, 60 s without any input or output |
 | Output | 1 MB, then the program is stopped |

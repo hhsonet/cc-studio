@@ -1173,6 +1173,16 @@ function stop() {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'kill' }));
 }
 
+// C has no extensionless headers (<iostream>, <vector>, ...), so "fatal error: iostream: No such file"
+// from a .c file means C++ code in a file named .c, which the editor builds with gcc.
+function cppHint(language, path, text) {
+  if (language !== 'c') return null;
+  const m = /fatal error: ([a-z_]+): No such file or directory/.exec(text || '');
+  if (!m) return null;
+  const next = baseName(path).replace(/\.c$/i, '.cpp');
+  return `<${m[1]}> is a C++ header. This looks like C++ code in ${baseName(path)}, which is compiled as C. Rename it to ${next} and run again.`;
+}
+
 async function run() {
   await editorReady;
   const path = state.open;
@@ -1220,6 +1230,7 @@ async function run() {
         diags = parseDiags(m.text);
         applyDiagnostics();
         logCompile(m.text);
+        if (!m.ok) { const tip = cppHint(language, path, m.text); if (tip) logLine(`  ↳ ${tip}`, 'tip'); }
         break;
       case 'started':
         count(true);
