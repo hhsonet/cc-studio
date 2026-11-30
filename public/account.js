@@ -184,6 +184,7 @@
       });
       if (!r.ok) { showError((r.json && r.json.error) || 'Something went wrong. Try again.'); return; }
       user = r.json.user;
+      if (examParam()) { window.location.reload(); return; } // signed in for an exam: start over as the exam page
       $('auth-password').value = '';
       $('auth-name').value = '';
       $('auth-sid').value = '';
@@ -393,9 +394,30 @@
       window.history.replaceState(null, '', window.location.pathname + window.location.hash);
       if (!user) { openDialog(); showError(problem); }
     }
+    if (examParam()) {
+      if (!user) { setStatus('Log in to take the exam', 'err'); openDialog(); return; }
+      if (await openExam()) return;
+    }
     if (user && (await openStudentView())) return;
     if (user) await syncAfterLogin();
     maybeCompleteProfile();
+  }
+
+  const examParam = () => {
+    const v = new URLSearchParams(window.location.search).get('exam');
+    return /^\d+$/.test(v || '') ? v : null;
+  };
+
+  /** /?exam=<id> (students): the editor becomes the exam (public/exam.js). Nothing is synced with the account while it is open. */
+  async function openExam() {
+    const id = examParam();
+    if (!id || !window.CCExam) return false;
+    viewing = true;
+    $('share').hidden = true;
+    if (window.CCGithub) window.CCGithub.setUser(null);
+    setStatus('');
+    await window.CCExam.start(id);
+    return true;
   }
 
   /** /?view=<classId>:<studentId> (teachers): show that student's files as a throwaway copy. */

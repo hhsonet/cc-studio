@@ -126,7 +126,7 @@ test('validate: multi-file projects', () => {
     [[{ path: 'a.c', content: 'x' }, { path: 'a.c', content: 'y' }], /Duplicate/],
     [[{ path: 'util.h', content: 'x' }], /No \.c source/],
     [[{ path: 'a.c', content: 'a'.repeat(40000) }, { path: 'b.c', content: 'b'.repeat(40000) }], /64 KB in total/],
-    [Array.from({ length: 21 }, (_, i) => ({ path: `f${i}.c`, content: 'x' })), /At most 20/],
+    [Array.from({ length: 201 }, (_, i) => ({ path: `f${i}.c`, content: 'x' })), /At most 200/],
     [[{ path: 'a.c' }], /string path and string content/],
   ];
   for (const [files, pattern] of bad) {

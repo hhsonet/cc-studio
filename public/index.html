@@ -44,6 +44,17 @@
 
     <div id="view-banner" class="view-banner" role="status" hidden></div>
 
+    <!-- Shown while an exam is open (public/exam.js) -->
+    <div id="exam-bar" class="exam-bar" hidden>
+      <span class="exam-tag">EXAM</span>
+      <span id="exam-name" class="exam-name"></span>
+      <span id="exam-note" class="exam-note" role="status"></span>
+      <span class="grow"></span>
+      <span id="exam-save" class="exam-save" role="status"></span>
+      <span id="exam-clock" class="exam-clock" role="timer" title="Time left">--:--</span>
+      <button id="exam-submit" class="primary" type="button">Submit exam</button>
+    </div>
+
     <div class="body">
       <aside id="sidebar" class="sidebar" aria-label="Project files">
         <div class="side-head">
@@ -137,6 +148,7 @@
             <button id="tab-diag" class="ptab" type="button" role="tab" data-tab="diag">Diagnostics (0)</button>
             <button id="tab-console" class="ptab" type="button" role="tab" data-tab="console">Console</button>
             <button id="tab-git" class="ptab" type="button" role="tab" data-tab="git" hidden>Git</button>
+            <button id="tab-exam" class="ptab" type="button" role="tab" data-tab="exam" hidden>Exam</button>
             <div class="grow"></div>
             <button id="console-settings-btn" class="linkbtn aa" type="button" title="Console font size and color" aria-label="Console font size and color" aria-haspopup="true" aria-expanded="false">Aa</button>
             <button id="clear" class="linkbtn" type="button">Clear</button>
@@ -171,6 +183,8 @@
             <ul id="git-list" class="git-list"></ul>
           </div>
 
+          <div id="pane-exam" class="pane exam" hidden></div>
+
           <div id="pane-diag" class="pane" hidden>
             <div id="diag-list"></div>
           </div>
@@ -191,6 +205,14 @@
       <span class="grow"></span>
       <span id="credit" class="credit"></span>
     </footer>
+  </div>
+
+  <div id="exam-done" class="exam-done" role="alertdialog" aria-modal="true" aria-labelledby="exam-done-title" hidden>
+    <div class="exam-done-box">
+      <h2 id="exam-done-title"></h2>
+      <p id="exam-done-text"></p>
+      <a id="exam-done-link" class="primary" href="/classes">Back to my classes</a>
+    </div>
   </div>
 
   <dialog id="gh-dialog" class="auth-dialog" aria-labelledby="gh-title">
@@ -314,6 +336,7 @@
   <script src="friendly.js"></script>
   <script src="format-config.js"></script>
   <script src="avatar.js"></script>
+  <script src="exam.js"></script>
   <script src="account.js"></script>
   <script src="github.js"></script>
   <script src="resize.js"></script>

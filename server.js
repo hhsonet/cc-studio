@@ -13,6 +13,7 @@ const { attachInteractive } = require('./lib/interactive');
 const { createDb } = require('./lib/db');
 const { createAuthRouter } = require('./lib/auth');
 const { createClassesRouter } = require('./lib/classes');
+const { createExamsRouter } = require('./lib/exams');
 const { createGithubRouter } = require('./lib/github');
 const { createSettingsStore, createSettingsRouter } = require('./lib/settings');
 const { createAdminRouter } = require('./lib/admin');
@@ -86,6 +87,9 @@ function createApp({ runner, db, github = {}, logger = console } = {}) {
   // Accounts and cloud-saved files. Without a database the app still works, just without login.
   if (db) {
     app.use('/api/classes', createClassesRouter({ db, logger, tokenKey: github.tokenKey, fetchImpl: github.fetchImpl }));
+    // Exams: marked in the same sandbox as the editor's Run, and submitted by the server when the time runs out.
+    app.locals.exams = createExamsRouter({ db, runner, logger });
+    app.use('/api/exams', app.locals.exams);
     // GitHub app settings: saved by an admin (Admin page), with the environment as the default.
     const settings = createSettingsStore({
       db,
@@ -142,7 +146,7 @@ async function main() {
   if (process.env.GITHUB_CLIENT_ID && !process.env.TOKEN_ENCRYPTION_KEY) console.warn('GITHUB_CLIENT_ID is set but TOKEN_ENCRYPTION_KEY is not: GitHub export stays off.');
   console.log(db ? 'Accounts enabled (Postgres connected)' : 'DATABASE_URL not set: accounts and cloud save are disabled');
   const runner = createDockerRunner({ image: process.env.RUNNER_IMAGE || 'gcc:13', limits });
-  const server = http.createServer(createApp({
+  const app = createApp({
     runner,
     db,
     // Export to GitHub needs an OAuth App's Client ID (device flow on) and a 32-byte key for the stored tokens.
@@ -153,7 +157,9 @@ async function main() {
       scope: process.env.GITHUB_SCOPE || 'public_repo',
       tokenKey: process.env.TOKEN_ENCRYPTION_KEY,
     },
-  }));
+  });
+  if (app.locals.exams) app.locals.exams.startSweeper(); // submits sittings whose time ran out, finishes marking after a restart
+  const server = http.createServer(app);
   attachInteractive(server, {
     runner,
     // Behind Caddy on the same host the real client IP is in X-Forwarded-For; only believe it

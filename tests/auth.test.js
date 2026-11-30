@@ -178,6 +178,19 @@ test('accounts API against Postgres', { skip: !DB_URL && 'DATABASE_URL not set' 
     assert.equal((await call('PUT', '/api/workspace', { workspace: { files: { '../evil.c': 'x' } } }, cookie)).status, 400);
   });
 
+  await t.test('a workspace may hold 500 files and 20 MB', async () => {
+    const chunk = 'x'.repeat(60 * 1024);
+    const many = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`d/f${i}.c`, `// ${i}`]));
+    assert.equal((await call('PUT', '/api/workspace', { workspace: { files: many } }, cookie)).status, 200);
+    const big = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`big/f${i}.c`, chunk])); // about 12 MB, far over the old 3 MB body cap
+    assert.equal((await call('PUT', '/api/workspace', { workspace: { files: big } }, cookie)).status, 200);
+    const tooBig = Object.fromEntries(Array.from({ length: 350 }, (_, i) => [`big/f${i}.c`, chunk])); // about 21 MB
+    assert.match((await call('PUT', '/api/workspace', { workspace: { files: tooBig } }, cookie)).json.error, /at most 20 MB/);
+    const tooMany = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`m/f${i}.c`, 'x']));
+    assert.match((await call('PUT', '/api/workspace', { workspace: { files: tooMany } }, cookie)).json.error, /1 to 500 files/);
+    assert.equal((await call('PUT', '/api/workspace', { workspace: { files: { 'a.c': 'x' } } }, cookie)).status, 200);
+  });
+
   await t.test('workspaces are private per user', async () => {
     const other = await call('POST', '/api/signup', { email: 'bob@example.com', password: 'bob-password-1', fullName: 'Test User' });
     assert.equal((await call('GET', '/api/workspace', undefined, other.cookie)).json.workspace, null);

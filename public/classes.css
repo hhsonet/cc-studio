@@ -70,3 +70,48 @@ td.p-total { min-width: 130px; }
 .bar { height: 6px; margin-bottom: 4px; background: var(--inp); border: 1px solid var(--bd2); border-radius: 999px; overflow: hidden; }
 .bar-fill { height: 100%; background: var(--ac2); }
 .gh-n { font-weight: 600; }
+
+/* Exams tab */
+#x-list-card, #x-edit-card, #x-results-card { grid-column: 1 / -1; }
+textarea { display: block; width: 100%; margin-top: 5px; padding: 8px 10px; background: var(--inp); color: var(--fg); border: 1px solid var(--bd2); border-radius: 5px; font: 14px/1.45 var(--sans); resize: vertical; }
+textarea:focus, select:focus { outline: 2px solid var(--ac); outline-offset: -1px; }
+textarea.x-mono, .x-test textarea { font: 13px/1.45 var(--mono); }
+.x-grid { display: grid; gap: 12px 16px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin: 14px 0; }
+.x-grid .x-wide { grid-column: 1 / -1; }
+label.x-check { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; }
+label.x-check input { width: auto; margin: 0; }
+#x-form h3 { margin: 22px 0 10px; }
+.x-questions { display: grid; gap: 16px; margin-bottom: 14px; }
+.x-q { margin: 0; padding: 16px; border: 1px solid var(--bd2); border-radius: 8px; min-width: 0; }
+.x-q h4 { margin: 0; }
+.x-q h5 { margin: 16px 0 4px; font-size: 13px; }
+.x-q:disabled { opacity: 0.85; }
+.x-tests { display: grid; gap: 10px; margin: 10px 0; }
+.x-test { display: grid; gap: 10px 14px; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1fr) auto auto; align-items: start; padding: 10px; background: var(--inp); border: 1px solid var(--bd); border-radius: 6px; }
+.x-test label { margin: 0; font-size: 12px; color: var(--mu); }
+.x-test-n { color: var(--mu); font: 600 12px var(--sans); padding-top: 6px; }
+@media (max-width: 900px) { .x-test { grid-template-columns: minmax(0, 1fr); } }
+.x-score { font-weight: 600; white-space: nowrap; margin-left: 4px; }
+.x-warn { color: #e0a96f; font-weight: 600; }
+.x-warn-pill { color: #e0a96f; border-color: #e0a96f; }
+.back { display: inline-block; margin-bottom: 6px; color: var(--mu); font-size: 13px; text-decoration: none; }
+.back:hover { color: var(--ac2); }
+
+/* One student's sitting */
+#x-review { margin-top: 18px; }
+.x-review-head h3 { margin: 0; }
+.x-flags { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; }
+.x-flags .pill + .pill { margin-left: 0; }
+.x-q-review { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--bd); }
+.x-q-review h4 { margin: 0 0 4px; }
+.x-code, .x-compile, .x-log { margin: 10px 0; padding: 12px 14px; max-height: 420px; overflow: auto; background: var(--inp); border: 1px solid var(--bd2); border-radius: 6px; font: 13px/1.5 var(--mono); white-space: pre; tab-size: 4; }
+.x-compile { color: var(--err); max-height: 160px; }
+.x-tests-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.x-tests-table th { text-align: left; color: var(--mu); font: 600 11px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; padding: 6px 12px 6px 0; }
+.x-tests-table td { padding: 6px 12px 6px 0; vertical-align: top; border-top: 1px solid var(--bd); }
+.x-tests-table pre { margin: 0; max-width: 260px; max-height: 120px; overflow: auto; font: 12px/1.45 var(--mono); }
+.x-mark { display: flex; gap: 14px; align-items: flex-start; margin-top: 12px; }
+.x-mark label { margin: 0; }
+.x-mark input[type=number] { width: 110px; }
+.x-mark .x-grow { flex: 1; min-width: 0; }
+details summary { cursor: pointer; color: var(--mu); margin-top: 18px; }

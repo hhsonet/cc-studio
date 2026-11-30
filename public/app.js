@@ -211,10 +211,11 @@ function loadState() {
 
 let resizer = null; // the column resizer (public/resize.js), set up once the DOM below exists
 let saveTimer = null;
-let viewOnly = false; // a teacher looking at a student's files: nothing may be saved over their own
+let viewOnly = false; // a teacher looking at a student's files, or a student sitting an exam: nothing may be saved over their own
+let examHooks = null; // { changed(), opened(path) } while an exam is open (public/exam.js); its answers are saved to the exam instead
 function flushSave() {
   clearTimeout(saveTimer);
-  if (viewOnly) return;
+  if (viewOnly) { if (examHooks) examHooks.changed(); return; }
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* storage full or blocked */ }
   if (window.CCAccount) window.CCAccount.changed(); // queue the cloud copy when signed in
 }
@@ -627,6 +628,7 @@ function showPanel(name, reveal = true) {
   $('pane-diag').hidden = name !== 'diag';
   $('pane-console').hidden = name !== 'console';
   $('pane-git').hidden = name !== 'git';
+  $('pane-exam').hidden = name !== 'exam';
   if (name === 'git' && window.CCGithub) window.CCGithub.loadHistory();
   $('clear').hidden = name !== 'console';
   $('console-settings-btn').hidden = name !== 'console';
@@ -766,6 +768,7 @@ function openFile(path) {
   renderTree();
   applyDiagnostics();
   save();
+  if (examHooks) examHooks.opened(path);
 }
 
 function buildTree(paths) {
@@ -844,6 +847,7 @@ function downloadFile(p) {
 }
 
 function deleteFile(p) {
+  if (examHooks) return; // an exam's files stay as they are
   const rest = Object.keys(state.files).filter((x) => x !== p);
   if (!rest.length) return;
   delete state.files[p];
@@ -854,6 +858,7 @@ function deleteFile(p) {
 }
 
 function addFile(path, content) {
+  if (examHooks) return;
   state.files[path] = content;
   openFile(path);
 }
@@ -1195,6 +1200,25 @@ function cppHint(language, path, text) {
   return `<${m[1]}> is a C++ header. This looks like C++ code in ${baseName(path)}, which is compiled as C. Rename it to ${next} and run again.`;
 }
 
+/**
+ * The files one run needs: everything in the open file's folder (subfolders included), plus headers from other
+ * folders that those files #include "like this". The rest of the workspace stays home, so a big workspace
+ * (up to 500 files) still fits in one run request (128 KB, 200 files).
+ */
+function filesForRun(entry) {
+  const all = state.files;
+  const dir = entry.includes('/') ? entry.slice(0, entry.lastIndexOf('/') + 1) : '';
+  const picked = new Set(Object.keys(all).filter((p) => p.startsWith(dir)));
+  const outside = Object.keys(all).filter((p) => !picked.has(p) && /\.(h|hpp|hh|hxx)$/i.test(p));
+  for (let grew = outside.length > 0; grew;) {
+    grew = false;
+    const wanted = new Set();
+    for (const p of picked) for (const m of all[p].matchAll(/^\s*#\s*include\s*"([^"]+)"/gm)) wanted.add(baseName(m[1]));
+    for (const p of outside) if (!picked.has(p) && wanted.has(baseName(p))) { picked.add(p); grew = true; }
+  }
+  return [...picked].map((p) => ({ path: p, content: all[p] }));
+}
+
 async function run() {
   await editorReady;
   const path = state.open;
@@ -1204,7 +1228,7 @@ async function run() {
     logLine(`${baseName(path)} is not a C or C++ file. Open a .c or .cpp file to compile.`, 'err');
     return;
   }
-  const files = Object.entries(state.files).map(([p, content]) => ({ path: p, content }));
+  const files = filesForRun(path);
 
   // Input typed but not yet submitted with Enter counts as the last input line.
   const stdinEl = $('stdin');
@@ -1437,6 +1461,29 @@ if (window.CCGithub) {
       openFile(state.open);
       flushSave();
     },
+  });
+}
+
+// ---- Exams (public/exam.js): the editor shows only the exam's files and never saves them to this browser or account ----
+
+if (window.CCExam) {
+  window.CCExam.init({
+    /** Replace the project with the exam's files. `hooks` hears about edits and about the open file changing. */
+    enter(files, open, hooks) {
+      viewOnly = true;
+      clearTimeout(saveTimer);
+      examHooks = hooks;
+      state.files = { ...files };
+      state.collapsed = {};
+      state.open = files[open] !== undefined ? open : firstFile(files);
+      for (const id of ['new-file', 'upload', 'share']) $(id).hidden = true;
+      $('add-row').hidden = true;
+      if (editor) editor.reset();
+      openFile(state.open);
+    },
+    files: () => state.files,
+    open: (path) => openFile(path),
+    showPanel: (name) => showPanel(name),
   });
 }
 

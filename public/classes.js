@@ -80,7 +80,8 @@
   // ---- One class ----
   let current = null; // class id
 
-  async function showClass(id, tab) {
+  let isTeacher = false;
+  async function showClass(id, tab, examId) {
     current = id;
     $('list').hidden = true;
     $('detail').hidden = false;
@@ -89,6 +90,7 @@
     if (!r.ok) { window.location.hash = ''; return; }
     const c = r.json.class;
     const teacher = c.isTeacher;
+    isTeacher = teacher;
     $('d-name').textContent = c.name;
     $('d-sub').textContent = teacher ? 'You teach this class.' : `Teacher: ${c.teacher}`;
     $('d-leave').hidden = teacher;
@@ -100,20 +102,22 @@
     $('a-hint').hidden = !teacher;
     renderAssignments(c);
     if (teacher) { renderRoster(c); loadFolders(); }
-    $('d-tabs').hidden = !teacher;
-    setTab(teacher && tab === 'progress' ? 'progress' : 'overview');
+    $('d-tabs').hidden = false;
+    $('tab-progress').hidden = !teacher; // students get Overview and Exams
+    setTab(tab === 'exams' || (teacher && tab === 'progress') ? tab : 'overview', examId);
   }
 
-  // ---- Tabs on a class: Overview (assignments, roster) and, for the teacher, Progress ----
+  // ---- Tabs on a class: Overview (assignments, roster), Exams, and for the teacher Progress ----
   let tab = 'overview';
-  function setTab(name) {
+  function setTab(name, examId) {
     tab = name;
     for (const b of document.querySelectorAll('#d-tabs .tab')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
     for (const p of document.querySelectorAll('#detail [data-pane]')) p.classList.toggle('pane-off', p.dataset.pane !== name);
     if (name === 'progress') loadProgress(false);
+    if (name === 'exams') window.CCExams.open(current, isTeacher, examId); else window.CCExams.close();
   }
   for (const b of document.querySelectorAll('#d-tabs .tab')) {
-    b.addEventListener('click', () => { window.location.hash = b.dataset.tab === 'progress' ? `#class=${current}&tab=progress` : `#class=${current}`; });
+    b.addEventListener('click', () => { window.location.hash = b.dataset.tab === 'overview' ? `#class=${current}` : `#class=${current}&tab=${b.dataset.tab}`; });
   }
 
   // ---- Progress: saved work in cc-studio next to activity in each student's GitHub repository ----
@@ -311,12 +315,13 @@
     if (r.ok) window.location.hash = ''; else msg('d-msg', errText(r, 'Could not leave.'), 'err');
   });
 
-  // ---- Routing by hash: "" is the list, "#class=ID" is one class, "#class=ID&tab=progress" its Progress tab ----
+  // ---- Routing by hash: "" is the list, "#class=ID" is one class, "&tab=progress" or "&tab=exams" a tab of it, "&exam=ID" an exam's results ----
   function route() {
-    const m = /^#class=(\d+)(?:&tab=(progress))?$/.exec(window.location.hash);
+    const m = /^#class=(\d+)(?:&tab=(progress|exams))?(?:&exam=(\d+))?$/.exec(window.location.hash);
     if (!m) return showList();
-    if (m[1] === current && !$('detail').hidden && !$('d-tabs').hidden) return setTab(m[2] || 'overview'); // same class: just switch tab
-    return showClass(m[1], m[2]);
+    if (m[1] === current && !$('detail').hidden && !$('d-tabs').hidden) return setTab(m[2] === 'progress' && !isTeacher ? 'overview' : (m[2] || 'overview'), m[3]); // same class: just switch tab
+    tab = m[2] || 'overview';
+    return showClass(m[1], tab, m[3]);
   }
   window.addEventListener('hashchange', route);
 

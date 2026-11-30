@@ -157,7 +157,7 @@ Run it again for the same username to reset that account's password.
 - Passwords are hashed with scrypt. A login is a random token in an `httpOnly`, `SameSite=Lax` cookie (30 days);
   only its SHA-256 is stored.
 - **Cloud files:** while you are logged in, your files are saved to your account a moment after you stop
-  typing and loaded on any device. One workspace per account: up to 200 files, 64 KB per file, 2 MB in total.
+  typing and loaded on any device. One workspace per account: up to 500 files, 64 KB per file, 20 MB in total.
   If your browser and your account differ at login, you choose which wins.
 - **Profile:** your details, change password, and your GitHub connection.
 
@@ -182,6 +182,14 @@ Run it again for the same username to reset that account's password.
 - **View and run a student's code:** the roster opens the student's files in the editor as a **read-only
   copy**. You can run and edit it, but nothing is saved, neither in your browser nor to your account.
 - A teacher can only see students who are in one of their own classes.
+
+### Exams
+
+A teacher opens a class, picks the **Exams** tab and writes an exam: a title, a time limit, an optional opening and closing time, and up to 20 coding questions (C or C++), each with starter code and up to 20 test cases (input on stdin, expected output, optionally hidden from students). Publishing it makes it appear for the class.
+
+A student clicks **Start exam**. The editor then shows only the exam's files (`q1/main.c`, ...), with GitHub and sharing off, a question panel with the examples and a **Check the examples** button, and a clock. The server fixes the deadline (the time limit, or the closing time if that comes first); answers are saved every couple of seconds and the server submits and marks them itself if the time runs out. Pasting, dropping or copying text in the editor is blocked, and those attempts, and time spent away from the page, are logged for the teacher (a deterrent, not a lock: a student can still use another device).
+
+Marking runs each test in the same Docker sandbox as Run. Output must match exactly, ignoring spaces at the end of a line and blank lines at the end; points are shared by the tests passed. The teacher sees every student's code, per-test results and the page log, can overrule any mark, mark again, or give a student more time. Tables: `exams`, `exam_questions`, `exam_attempts`.
 
 ### GitHub
 
@@ -292,7 +300,7 @@ Every run happens in a container with:
 
 Server side: one origin only (WebSocket upgrades from other sites are refused), a strict
 Content-Security-Policy, size and name validation (`..`, absolute paths and odd characters are rejected;
-at most 20 files and 64 KB in total), per-IP run and connection limits, and a global cap on live programs.
+at most 200 files and 64 KB in total), per-IP run and connection limits, and a global cap on live programs.
 The page needs `'wasm-unsafe-eval'` in its CSP for the in-browser formatter; ordinary `eval()` stays blocked.
 
 **Accounts and secrets** (when the database is on):
@@ -439,6 +447,8 @@ lib/validate.js       Request validation and the "which files to compile" rule
 lib/db.js             Postgres connection and the table definitions
 lib/auth.js           Sign-up, login, sessions, password change, cloud workspace; shared guards
 lib/classes.js        Classes, assignments, shared programs, roster
+lib/exams.js          Exams: authoring, sitting, submit/time-up, marks (/api/exams)
+lib/examgrade.js      Runs a student's program against an exam's test cases
 lib/github.js         GitHub connect, sign-in (device and web flow), push, pull, history
 lib/settings.js       Run-time settings saved by an admin (GitHub app values), and their routes
 lib/admin.js          Admin dashboard API: stats, users, classes
