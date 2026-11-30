@@ -1,0 +1,25 @@
+# cc-studio as a systemd *user* service: starts at boot (the account has lingering on) and restarts if it stops.
+#   cp deploy/cc-studio.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now cc-studio
+#   systemctl --user status cc-studio      journalctl is not used: output goes to logs/server.log
+[Unit]
+Description=cc-studio C/C++ editor (port 3100)
+After=network-online.target
+Wants=network-online.target
+# Give up only after 10 failed starts within 5 minutes (for example, the database never comes back).
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+WorkingDirectory=/home/sonet/compiler-web
+Environment=PORT=3100
+Environment=PATH=/home/sonet/.local/node/bin:/usr/local/bin:/usr/bin:/bin
+# The user manager does not carry the docker group, so start Node inside it with sg (no password needed for a member).
+ExecStart=/usr/bin/sg docker -c "exec /home/sonet/.local/node/bin/node server.js"
+Restart=always
+RestartSec=3
+KillMode=control-group
+StandardOutput=append:/home/sonet/compiler-web/logs/server.log
+StandardError=append:/home/sonet/compiler-web/logs/server.log
+
+[Install]
+WantedBy=default.target

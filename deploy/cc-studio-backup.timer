@@ -1,0 +1,12 @@
+# Nightly database backup at 03:30; a missed run (machine off) happens at the next boot.
+#   cp deploy/cc-studio-backup.* ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now cc-studio-backup.timer
+[Unit]
+Description=Nightly cc-studio database backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

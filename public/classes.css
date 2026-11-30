@@ -115,3 +115,16 @@ label.x-check input { width: auto; margin: 0; }
 .x-mark input[type=number] { width: 110px; }
 .x-mark .x-grow { flex: 1; min-width: 0; }
 details summary { cursor: pointer; color: var(--mu); margin-top: 18px; }
+td.x-ip { font: 12px var(--mono); white-space: nowrap; }
+td.x-ip .pill { margin-left: 6px; font-family: var(--sans); }
+.x-ips { max-height: 200px; }
+.x-sim li { padding: 8px 0; }
+.x-sim .pill { min-width: 48px; text-align: center; font-weight: 600; }
+.x-compare { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); margin-top: 12px; }
+.x-compare h4 { margin: 0 0 4px; }
+.x-cmp { max-height: 640px; }
+.x-cmp span { display: block; }
+.x-cmp .x-hl { background: #e0a96f2e; box-shadow: inset 3px 0 0 #e0a96f; }
+.x-sub { margin: 6px 0 6px 14px; }
+.x-sub summary { margin-top: 6px; font: 12px var(--mono); }
+.x-sub h5 { margin: 10px 0 0; }

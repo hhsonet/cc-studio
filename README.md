@@ -187,9 +187,9 @@ Run it again for the same username to reset that account's password.
 
 A teacher opens a class, picks the **Exams** tab and writes an exam: a title, a time limit, an optional opening and closing time, and up to 20 coding questions (C or C++), each with starter code and up to 20 test cases (input on stdin, expected output, optionally hidden from students). Publishing it makes it appear for the class.
 
-A student clicks **Start exam**. The editor then shows only the exam's files (`q1/main.c`, ...), with GitHub and sharing off, a question panel with the examples and a **Check the examples** button, and a clock. The server fixes the deadline (the time limit, or the closing time if that comes first); answers are saved every couple of seconds and the server submits and marks them itself if the time runs out. Pasting, dropping or copying text in the editor is blocked, and those attempts, and time spent away from the page, are logged for the teacher (a deterrent, not a lock: a student can still use another device).
+A student clicks **Start exam**. The editor then shows only the exam's files (`q1/main.c`, ...), with GitHub and sharing off, a question panel with the examples and a **Check the examples** button, and a clock. The server fixes the deadline (the time limit, or the closing time if that comes first); answers are saved every couple of seconds and the server submits and marks them itself if the time runs out. Students may submit as often as they like until the time is up: every submission is kept for the teacher, and only the last one counts and is marked. Pasting, dropping or copying text in the editor is blocked, and those attempts, and time spent away from the page, are logged for the teacher (a deterrent, not a lock: a student can still use another device).
 
-Marking runs each test in the same Docker sandbox as Run. Output must match exactly, ignoring spaces at the end of a line and blank lines at the end; points are shared by the tests passed. The teacher sees every student's code, per-test results and the page log, can overrule any mark, mark again, or give a student more time. Tables: `exams`, `exam_questions`, `exam_attempts`.
+Marking runs each test in the same Docker sandbox as Run. Output must match exactly, ignoring spaces at the end of a line and blank lines at the end; points are shared by the tests passed. The teacher sees every student's code, per-test results and the page log, can overrule any mark, mark again, or give a student more time. **Check similarity** compares every pair of answers to the same question (`lib/similarity.js`: comments, spacing and names ignored, starter code and lines most of the class wrote left out) and shows the pairs that look alike side by side, with the shared lines highlighted. Each sitting also keeps the student's IP at start and submit and every distinct IP seen. Tables: `exams`, `exam_questions`, `exam_attempts`.
 
 ### GitHub
 
@@ -334,6 +334,16 @@ features are light by comparison: a cloud save is one small JSON write.
 
 ## Deployment
 
+**Keep it running.** `deploy/cc-studio.service` runs the server as a systemd user service that starts at boot and restarts within seconds if it stops (needs `loginctl enable-linger <user>` once). `deploy/cc-studio-backup.timer` runs `scripts/backup-db.sh` every night: a compressed `pg_dump` in `~/backups/cc-studio/`, kept 14 days. Install both with:
+
+```sh
+cp deploy/cc-studio.service deploy/cc-studio-backup.* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now cc-studio.service cc-studio-backup.timer
+```
+
+After changing server code, `systemctl --user restart cc-studio`. Restore a backup into an empty database with `gunzip -c FILE.sql.gz | docker exec -i cc-studio-db psql -U ccstudio -d ccstudio`.
+
 On the server: put the app in `/opt/cc-studio`, run `npm ci --omit=dev`, create `.env`, make sure the service
 user is in the `docker` group and has pulled the image (`docker pull gcc:13`). For accounts, also run Postgres
 and set `DATABASE_URL` and `TOKEN_ENCRYPTION_KEY` (see [Turn it on](#turn-it-on)).
@@ -449,6 +459,7 @@ lib/auth.js           Sign-up, login, sessions, password change, cloud workspace
 lib/classes.js        Classes, assignments, shared programs, roster
 lib/exams.js          Exams: authoring, sitting, submit/time-up, marks (/api/exams)
 lib/examgrade.js      Runs a student's program against an exam's test cases
+lib/similarity.js     Finds exam answers that look alike
 lib/github.js         GitHub connect, sign-in (device and web flow), push, pull, history
 lib/settings.js       Run-time settings saved by an admin (GitHub app values), and their routes
 lib/admin.js          Admin dashboard API: stats, users, classes

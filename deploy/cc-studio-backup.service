@@ -1,0 +1,8 @@
+# One database backup (scripts/backup-db.sh). Started every night by cc-studio-backup.timer.
+[Unit]
+Description=cc-studio database backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/sonet/compiler-web
+ExecStart=/usr/bin/sg docker -c "/home/sonet/compiler-web/scripts/backup-db.sh"

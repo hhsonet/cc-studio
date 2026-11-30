@@ -364,6 +364,9 @@ body.resizing .sidebar, body.resizing .panel { transition: none; }
 .exam-name { font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .exam-note { color: var(--warn); }
 .exam-save { color: var(--mu); }
+.exam-sub { color: var(--mu); font-weight: 600; }
+.exam-sub.ok { color: var(--ac2); }
+.exam-sub.warn { color: var(--warn); }
 .exam-save.ok { color: var(--ac2); }
 .exam-save.err { color: var(--err); }
 .exam-clock { font: 700 18px var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); padding: 2px 10px; border: 1px solid var(--bd2); border-radius: 6px; background: var(--bg); }
@@ -372,7 +375,7 @@ body.resizing .sidebar, body.resizing .panel { transition: none; }
 @keyframes exam-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .exam-clock.crit { animation: none; } }
 #exam-submit { padding: 6px 14px; }
-@media (max-width: 700px) { .exam-name, .exam-save { display: none; } }
+@media (max-width: 700px) { .exam-name, .exam-save, .exam-sub { display: none; } }
 
 .pane.exam { padding: 10px 14px 24px; font: 13px/1.5 var(--sans); }
 .pane.exam h3 { margin: 12px 0 2px; font-size: 15px; }

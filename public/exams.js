@@ -132,8 +132,10 @@
     } else if (e.state === 'closed') {
       li.append(el('span', { className: 'pill p-none', textContent: 'Closed' }));
     } else {
-      li.append(el('span', { className: 'pill p-edited', textContent: 'Submitted' }));
+      li.append(el('span', { className: 'pill p-edited', textContent: e.submissionCount > 1 ? `Submitted ${e.submissionCount}×` : 'Submitted' }));
       if (e.score !== null) li.append(el('span', { className: 'x-score', textContent: `${pts(e.score)} / ${e.totalPoints}` }));
+      // Until the time is up a submitted exam can still be changed and submitted again; the last submission counts.
+      if (e.open) li.append(button('Continue exam', 'small', () => { window.location.href = `/?exam=${e.id}`; }));
     }
     return li;
   }
@@ -279,13 +281,15 @@
     $('x-r-head').replaceChildren(el('tr', null,
       el('th', { textContent: 'Student' }), el('th', { textContent: 'Status' }),
       ...questions.map((q) => el('th', { className: 'a-col', title: q.title, textContent: `${q.title} (${q.points})` })),
-      el('th', { textContent: `Total / ${exam.totalPoints}` }), el('th', { textContent: 'Left the page' }), el('th', { textContent: 'Paste attempts' }), el('th')));
+      el('th', { textContent: `Total / ${exam.totalPoints}` }), el('th', { textContent: 'Left the page' }), el('th', { textContent: 'Paste attempts' }), el('th', { textContent: 'IP' }), el('th')));
     const body = $('x-r-body');
     body.replaceChildren();
     for (const s of students) {
       const [label, cls] = STATE[s.state];
       const status = el('td', null, el('span', { className: `pill ${cls}`, textContent: label }));
+      if (s.state === 'submitted' && s.submissionCount > 1) status.append(el('span', { className: 'pill', title: 'Submitted more than once: the last submission counts', textContent: `${s.submissionCount}×` }));
       if (s.state === 'submitted' && s.autoSubmitted) status.append(el('span', { className: 'pill', title: 'The time ran out and the server submitted it', textContent: 'time up' }));
+      if (s.state === 'submitted' && s.open) status.append(el('span', { className: 'meta', title: 'They can still change it and submit again', textContent: ` may resubmit until ${fmtDateTime(s.deadlineAt)}` }));
       if (s.state === 'submitted' && gradingNote[s.grading]) status.append(el('span', { className: 'meta', textContent: ` ${gradingNote[s.grading]}` }));
       if (s.state === 'in_progress') status.append(el('span', { className: 'meta', textContent: ` ends ${fmtDateTime(s.deadlineAt)}` }));
       const started = s.state !== 'not_started';
@@ -298,8 +302,33 @@
         el('td', { className: 'x-score', textContent: pts(s.total) }),
         el('td', { className: s.awayCount ? 'x-warn' : '', textContent: started ? (s.awayCount ? `${s.awayCount}× · ${duration(s.awayMs)}` : 'never') : '—' }),
         el('td', { className: s.pastes ? 'x-warn' : '', textContent: started ? String(s.pastes) : '—' }),
-        el('td', null, started ? button('Review', 'small', () => showReview(exam.id, s.id)) : null)));
+        ipCell(s),
+        el('td', null, started ? el('div', { className: 'actions-cell' },
+          button('Review', 'small', () => showReview(exam.id, s.id)),
+          button('+ Time', 'small', () => giveTime(exam.id, s, () => showResults(exam.id)))) : null)));
     }
+  }
+
+  /** The submitting IP (else the last one seen), flagged when the sitting was used from more than one address. */
+  function ipCell(s) {
+    if (!s.ip) return el('td', { textContent: '—' });
+    const td = el('td', { className: 'x-ip', title: s.state === 'submitted' && s.ipCount ? 'IP the exam was submitted from (or last seen from)' : 'Last IP seen' }, s.ip);
+    if (s.ipCount > 1) td.append(el('span', { className: 'pill x-warn-pill', title: 'The sitting was used from more than one IP address', textContent: `${s.ipCount} IPs` }));
+    return td;
+  }
+
+  /** Extra minutes for one student: added to what is left while they sit, or a reopened sitting once they have submitted. */
+  async function giveTime(examId, s, then) {
+    const sitting = s.state ? s.state === 'in_progress' : !s.submittedAt;
+    const ask = sitting
+      ? `How many minutes to add to ${who(s)}'s time (1 to 240)? Their clock updates within a few seconds.`
+      : `${who(s)} has submitted. Open the exam again for how many minutes (1 to 240)? Their answers are kept; they continue with Continue exam on the class page.`;
+    const v = window.prompt(ask, '10');
+    if (v === null) return;
+    const g = await call('POST', `/exams/${examId}/attempts/${s.id}/reopen`, { minutes: Number(v) });
+    if (!g.ok) return msg('x-r-msg', errText(g, 'Could not give more time.'), 'err');
+    await then(); // redraws (and clears the message line) first
+    msg('x-r-msg', `${who(s)} now has until ${new Date(g.json.deadlineAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}.`, 'ok');
   }
 
   $('x-r-refresh').addEventListener('click', () => showResults(resultsFor, true));
@@ -334,19 +363,21 @@
         const g = await call('POST', `/exams/${examId}/attempts/${uid}/regrade`, {});
         msg('x-r-msg', g.ok ? 'Marking again. Refresh in a moment.' : errText(g, 'Could not start marking.'), g.ok ? 'ok' : 'err');
       }) : null,
-      button('Give more time', '', async () => {
-        const v = window.prompt(`Open ${who(s)}'s sitting again for how many minutes (1 to 240)? Their answers are kept and they can continue from where they were.`, '15');
-        if (v === null) return;
-        const g = await call('POST', `/exams/${examId}/attempts/${uid}/reopen`, { minutes: Number(v) });
-        if (g.ok) showReview(examId, uid); else msg('x-r-msg', errText(g, 'Could not reopen it.'), 'err');
-      }));
+      button('Give more time', '', () => giveTime(examId, s, () => showReview(examId, uid))));
     box.append(head);
 
     const sm = d.summary;
     box.append(el('p', { className: 'x-flags' },
       el('span', { className: `pill ${sm.awayCount ? 'x-warn-pill' : ''}`, textContent: sm.awayCount ? `Left the page ${sm.awayCount}× (${duration(sm.awayMs)} in all)` : 'Never left the page' }),
       el('span', { className: `pill ${sm.pastes ? 'x-warn-pill' : ''}`, textContent: `${plural(sm.pastes, 'paste attempt')}` }),
-      el('span', { className: 'pill', textContent: `${plural(sm.copies, 'copy attempt')}` })));
+      el('span', { className: 'pill', textContent: `${plural(sm.copies, 'copy attempt')}` }),
+      el('span', { className: `pill ${(s.ips || []).length > 1 ? 'x-warn-pill' : ''}`, textContent: (s.ips || []).length > 1 ? `${s.ips.length} different IPs` : 'One IP' })));
+    const ipLines = [
+      `Started from     ${s.startIp || '—'}`,
+      `Submitted from   ${s.submitIp || (done ? '— (the server submitted it when the time ran out)' : '— (not submitted yet)')}`,
+      ...(s.ips || []).map((x, i) => `${i === 0 ? 'Seen from        ' : '                 '}${x.ip.padEnd(40)} first ${fmtDateTime(x.at)}`),
+    ];
+    box.append(el('pre', { className: 'x-log x-ips', textContent: ipLines.join('\n') }));
 
     for (const [i, q] of d.questions.entries()) {
       const g = d.grades[q.id];
@@ -388,10 +419,93 @@
       })));
     }
 
+    // Every submission, newest first; the newest is the one shown above and marked.
+    const subs = (d.submissions || []).slice().reverse();
+    if (subs.length) {
+      const hist = el('details', null, el('summary', { textContent: `Submissions (${subs.length}): the last one counts` }));
+      subs.forEach((x, i) => {
+        const n = subs.length - i;
+        const item = el('details', { className: 'x-sub' }, el('summary', { textContent: `#${n}  ${fmtDateTime(x.at)}  ${x.auto ? 'submitted by the server (time up)' : `from ${x.ip || 'unknown IP'}`}${i === 0 ? '  · counts' : ''}` }));
+        for (const [j, q] of d.questions.entries()) {
+          const code = x.answers && x.answers[q.id];
+          item.append(el('h5', { textContent: `Question ${j + 1}: ${q.title}` }), code && code.trim() ? el('pre', { className: 'x-code', textContent: code }) : el('p', { className: 'muted small', textContent: 'No code.' }));
+        }
+        hist.append(item);
+      });
+      box.append(hist);
+    }
+
     const log = d.events.map((e) => `${fmtDateTime(e.at)}  ${{ away: 'left the page', paste: 'tried to paste', drop: 'tried to drop text in', copy: 'tried to copy' }[e.type] || e.type}${e.ms ? ` for ${duration(e.ms)}` : ''}`);
     box.append(el('details', null, el('summary', { textContent: `Everything the page reported (${log.length})` }), el('pre', { className: 'x-log', textContent: log.join('\n') || 'Nothing.' })));
     box.scrollIntoView({ block: 'start' });
   }
+
+  // ---- Answers that look alike ----
+
+  /** Open the shared panel under the results (also used for one student's sitting). */
+  function panel() {
+    stopPoll();
+    $('x-r-table').hidden = true;
+    const box = $('x-review');
+    box.hidden = false;
+    box.replaceChildren();
+    return box;
+  }
+
+  async function showSimilarity(examId) {
+    const r = await call('GET', `/exams/${examId}/similarity`);
+    if (!r.ok) return msg('x-r-msg', errText(r, 'Could not compare the answers.'), 'err');
+    msg('x-r-msg', '');
+    const { students, questions } = r.json;
+    const box = panel();
+    box.append(
+      el('div', { className: 'row x-review-head' },
+        el('div', { className: 'grow' },
+          el('h3', { textContent: 'Answers that look alike' }),
+          el('p', { className: 'muted small', textContent: 'Each answer is compared with every other answer to the same question, with comments, spacing and variable names ignored, and the starter code and lines most of the class wrote left out. A high score is a reason to read both answers, not proof of copying: short or very simple tasks can look alike by chance.' })),
+        button('← All students', '', () => showResults(examId))));
+    for (const q of questions) {
+      const sec = el('section', { className: 'x-q-review' },
+        el('h4', { textContent: q.title }),
+        el('p', { className: 'muted small', textContent: `${plural(q.answers, 'answer')} compared` }));
+      if (!q.pairs.length) sec.append(el('p', { className: 'muted', textContent: q.answers < 2 ? 'Not enough answers to compare.' : 'No pair is above 40%.' }));
+      const ul = el('ul', { className: 'list x-sim' });
+      for (const p of q.pairs) {
+        const pct = Math.round(p.score * 100);
+        ul.append(el('li', null,
+          el('span', { className: `pill ${pct >= 70 ? 'x-warn-pill' : ''}`, textContent: `${pct}%` }),
+          el('span', { className: 'title', textContent: `${who(students[p.a])}  ↔  ${who(students[p.b])}` }),
+          button('Compare', 'small', () => showCompare(examId, q.id, p.a, p.b, pct))));
+      }
+      sec.append(ul);
+      box.append(sec);
+    }
+  }
+
+  async function showCompare(examId, qid, a, b, pct) {
+    const r = await call('GET', `/exams/${examId}/similarity/${qid}/${a}/${b}`);
+    if (!r.ok) return msg('x-r-msg', errText(r, 'Could not open the answers.'), 'err');
+    const d = r.json;
+    const box = panel();
+    const side = (x) => {
+      const marked = new Set(x.lines);
+      const pre = el('pre', { className: 'x-code x-cmp' });
+      x.code.replace(/\r\n?/g, '\n').split('\n').forEach((line, i) => {
+        pre.append(el('span', { className: marked.has(i + 1) ? 'x-hl' : '', textContent: `${String(i + 1).padStart(3)}  ${line}\n` }));
+      });
+      return el('div', null, el('h4', { textContent: who(x.student) }), pre);
+    };
+    box.append(
+      el('div', { className: 'row x-review-head' },
+        el('div', { className: 'grow' },
+          el('h3', { textContent: `${d.question.title}: ${pct}% alike` }),
+          el('p', { className: 'muted small', textContent: 'Highlighted lines are the parts the two answers share once names, spacing and comments are ignored.' })),
+        button('← All pairs', '', () => showSimilarity(examId)),
+        button('All students', '', () => showResults(examId))),
+      el('div', { className: 'x-compare' }, side(d.a), side(d.b)));
+  }
+
+  $('x-r-sim').addEventListener('click', () => showSimilarity(resultsFor));
 
   // ---- Entry points for classes.js ----
 

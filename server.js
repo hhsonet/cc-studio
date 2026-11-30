@@ -88,7 +88,7 @@ function createApp({ runner, db, github = {}, logger = console } = {}) {
   if (db) {
     app.use('/api/classes', createClassesRouter({ db, logger, tokenKey: github.tokenKey, fetchImpl: github.fetchImpl }));
     // Exams: marked in the same sandbox as the editor's Run, and submitted by the server when the time runs out.
-    app.locals.exams = createExamsRouter({ db, runner, logger });
+    app.locals.exams = createExamsRouter({ db, runner, logger, trustProxy: app.get('trust proxy') !== false });
     app.use('/api/exams', app.locals.exams);
     // GitHub app settings: saved by an admin (Admin page), with the environment as the default.
     const settings = createSettingsStore({

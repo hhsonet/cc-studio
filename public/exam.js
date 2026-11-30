@@ -71,6 +71,8 @@
       saved: { ...paper.answers }, dirty: new Set(), saving: false,
       offset: Date.parse(paper.serverNow) - Date.now(), deadline: Date.parse(paper.deadlineAt),
       queue: [], awayAt: 0, quiet: false, over: false, checks: {},
+      // The last submission: it is the one that counts. `submitted` is null until the student presses Submit.
+      submittedAt: paper.submittedAt, count: paper.submissionCount || 0, submitted: paper.submitted,
     };
     host.enter(files, pathOf[S.current], { changed, opened });
     showChrome();
@@ -78,10 +80,11 @@
     host.showPanel('exam');
     installGuards();
     S.clockTimer = setInterval(tick, 500);
-    S.retryTimer = setInterval(() => { if (S.dirty.size) save(); flushEvents(); }, RETRY_MS);
+    S.retryTimer = setInterval(() => { if (S.dirty.size) save(); flushEvents(); syncClock(); }, RETRY_MS);
     tick();
     markDirty(); // the starter code counts as an answer, so a submit never finds a question without one
     save();
+    showSubmitState();
   }
 
   function showChrome() {
@@ -103,7 +106,31 @@
     c.textContent = clock(left);
     c.classList.toggle('warn', left <= 5 * 60 * 1000 && left > 60 * 1000);
     c.classList.toggle('crit', left <= 60 * 1000);
-    if (left <= 0) submitExam(true);
+    // Before submitting, ask the server once: the teacher may have just given more time.
+    if (left <= 0 && !S.lastCheck) {
+      S.lastCheck = true;
+      syncClock().finally(() => { S.lastCheck = false; if (!S.over && remaining() <= 0) submitExam(true); });
+    }
+  }
+
+  /** Take the server's deadline and clock. Extra time from the teacher arrives this way. */
+  function applyClock(json) {
+    const deadline = Date.parse(json.deadlineAt);
+    S.offset = Date.parse(json.serverNow) - Date.now();
+    if (deadline > S.deadline + 30 * 1000) {
+      const mins = Math.round((deadline - S.deadline) / 60000);
+      note(`Your teacher gave you ${mins} more minute${mins === 1 ? '' : 's'}.`, 15000);
+    }
+    S.deadline = deadline;
+    tick();
+  }
+  async function syncClock() {
+    if (!S || S.over) return;
+    let r;
+    try { r = await call('GET', `/exams/${S.id}/attempt`); } catch { return; }
+    if (S.over) return;
+    if (r.ok) applyClock(r.json);
+    else if (r.status === 409 || r.status === 404) finishSitting(timeUpText());
   }
 
   // ---- Saving ----
@@ -124,6 +151,7 @@
   function changed() {
     if (!S || S.over) return;
     markDirty();
+    showSubmitState();
     if (!S.dirty.size) return;
     $('exam-save').textContent = 'Unsaved changes';
     $('exam-save').className = 'exam-save';
@@ -151,13 +179,12 @@
         S.saved[qid] = code;
         if (host.files()[S.pathOf[qid]] === code) S.dirty.delete(qid);
       }
-      S.offset = Date.parse(r.json.serverNow) - Date.now(); // stay in step with the server's clock
-      S.deadline = Date.parse(r.json.deadlineAt);
+      applyClock(r.json); // stay in step with the server's clock and deadline
       $('exam-save').textContent = S.dirty.size ? 'Unsaved changes' : `Saved ${new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
       $('exam-save').className = `exam-save ${S.dirty.size ? '' : 'ok'}`;
       if (S.dirty.size) S.saveTimer = setTimeout(save, SAVE_DELAY);
     } else if (r && (r.status === 409 || r.status === 404)) {
-      finishSitting(r.json && r.json.submitted ? 'Your exam was submitted.' : (r.json && r.json.error) || 'The exam is over.');
+      finishSitting(timeUpText());
     } else {
       $('exam-save').textContent = 'Not saved: no connection. Keep working, it will try again.';
       $('exam-save').className = 'exam-save err';
@@ -171,25 +198,65 @@
     S.quiet = true;
     try { return fn(); } finally { S.quiet = false; S.awayAt = 0; }
   }
+  const hhmm = (v) => new Date(v).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const timeUpText = () => (S.submitted ? `The time is up. Your last submission, at ${hhmm(S.submittedAt)}, is the one that counts.` : 'The time is up, so your saved answers were submitted.');
+
+  /** True when the editor holds something other than what was last submitted. */
+  function changedSinceSubmit() {
+    if (!S.submitted) return false;
+    const now = currentAnswers(false);
+    return Object.keys(now).some((qid) => now[qid] !== S.submitted[qid]);
+  }
+
+  /** The Submit button and the line next to it: submitted or not, and whether anything changed since. */
+  function showSubmitState() {
+    const line = $('exam-sub');
+    $('exam-submit').textContent = S.submitted ? 'Submit again' : 'Submit exam';
+    if (!S.submitted) { line.textContent = 'Not submitted yet'; line.className = 'exam-sub'; return; }
+    const changed = changedSinceSubmit();
+    line.textContent = `Submitted ${hhmm(S.submittedAt)}${S.count > 1 ? ` (${S.count}×)` : ''}${changed ? ' · newer changes not submitted' : ''}`;
+    line.className = `exam-sub ${changed ? 'warn' : 'ok'}`;
+  }
+
   function confirmSubmit() {
-    if (S.over) return;
-    const ok = quietly(() => window.confirm('Submit your exam now?\n\nYou cannot change your answers afterwards.'));
-    if (ok) submitExam(false);
+    if (S.over || S.submitting) return;
+    const text = S.submitted
+      ? 'Submit again?\n\nThis replaces your earlier submission: only your last submission counts.'
+      : 'Submit your exam now?\n\nYou can keep working and submit again until the time is up. Only your last submission counts.';
+    if (quietly(() => window.confirm(text))) submitExam(false);
   }
 
   async function submitExam(auto) {
     if (!S || S.over || S.submitting) return;
+    // Time is up after the student submitted: that submission stands, later changes do not count.
+    if (auto && S.submitted) return finishSitting(timeUpText());
     S.submitting = true;
     $('exam-submit').disabled = true;
     $('exam-save').textContent = auto ? 'Time is up. Submitting…' : 'Submitting…';
     await flushEvents();
+    const sent = currentAnswers(false);
     let r;
-    try { r = await call('POST', `/exams/${S.id}/attempt/submit`, { answers: currentAnswers(false) }); } catch { r = null; }
-    if (r && (r.ok || r.status === 409 || r.status === 404)) {
-      return finishSitting(auto ? 'The time is up, so your exam was submitted.' : 'Your answers were submitted.');
-    }
+    try { r = await call('POST', `/exams/${S.id}/attempt/submit`, { answers: sent, auto }); } catch { r = null; }
     S.submitting = false;
     $('exam-submit').disabled = false;
+    if (r && r.ok) {
+      if (auto) return finishSitting(r.json.kept ? timeUpText() : 'The time is up, so your saved answers were submitted.');
+      S.submitted = sent;
+      S.submittedAt = r.json.submittedAt;
+      S.count = r.json.count;
+      for (const [qid, code] of Object.entries(sent)) { S.saved[qid] = code; S.dirty.delete(qid); }
+      $('exam-save').textContent = 'Saved';
+      $('exam-save').className = 'exam-save ok';
+      note('Submitted. You can keep working and submit again until the time is up; only the last submission counts.', 8000);
+      showSubmitState();
+      return;
+    }
+    if (r && (r.status === 404 || (r.status === 409 && r.json && r.json.submitted))) return finishSitting(timeUpText());
+    if (r && r.json && r.json.error && r.status !== 500) { // too many submissions, too fast, or a bad answer
+      $('exam-save').textContent = r.json.error;
+      $('exam-save').className = 'exam-save err';
+      return;
+    }
     $('exam-save').textContent = 'Could not submit: no connection. Trying again…';
     $('exam-save').className = 'exam-save err';
     if (auto) setTimeout(() => submitExam(true), 3000);
@@ -200,7 +267,7 @@
     clearInterval(S.clockTimer);
     clearInterval(S.retryTimer);
     clearTimeout(S.saveTimer);
-    over('Exam submitted', `${text} Your teacher will mark it.`, 'ok', S.paper.exam.classId);
+    over('Exam finished', `${text} Your teacher will mark it.`, 'ok', S.paper.exam.classId);
   }
 
   /** A full-page message. The editor behind it is switched off. */
@@ -302,11 +369,11 @@
     } catch { S.queue.unshift(...batch); }
     if (S.queue.length) S.eventTimer = setTimeout(flushEvents, 1000);
   }
-  function note(text) {
+  function note(text, ms = 3500) {
     const n = $('exam-note');
     n.textContent = text;
     clearTimeout(note.t);
-    note.t = setTimeout(() => { n.textContent = ''; }, 3500);
+    note.t = setTimeout(() => { n.textContent = ''; }, ms);
   }
 
   function installGuards() {
