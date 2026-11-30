@@ -255,6 +255,8 @@ Copy `.env.example` to `.env`, or set the variables in the environment. All are 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `PORT` | `3000` | Port the server listens on (a reverse proxy such as Caddy forwards to it) |
+| `HOST` | `127.0.0.1` | Address it listens on: this computer only, so nobody on the network can skip the proxy or tunnel. Set `0.0.0.0` only if the proxy runs on another machine, or to let a local network open the app directly |
+| `ALLOWED_NETS` | (anyone) | With `HOST=0.0.0.0`: a comma-separated list of addresses or ranges (`10.100.110.0/24, 192.168.1.20`) that may connect. This computer is always allowed; every other address is dropped before it is read. A bad entry stops the server from starting |
 | `RUNNER_IMAGE` | `gcc:13` | Docker image used to compile and run code. It must already be pulled |
 | `TRUST_PROXY` | on | The per-IP limits and secure cookies believe `X-Forwarded-For` and `X-Forwarded-Proto` when the connection comes from loopback (a reverse proxy on the same host). Set to `false` if nothing is in front of the app |
 | `MAX_SESSIONS` | `200` | Programs alive at once. Most are just waiting for input, about 15 MB each |

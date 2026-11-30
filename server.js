@@ -15,6 +15,7 @@ const { createAuthRouter, createGuards } = require('./lib/auth');
 const { createClassesRouter } = require('./lib/classes');
 const { createExamsRouter } = require('./lib/exams');
 const { createActivity, noActivity } = require('./lib/activity');
+const { createNetAllow } = require('./lib/netallow');
 const { createMarksRouter } = require('./lib/marks');
 const { createGithubRouter } = require('./lib/github');
 const { createSettingsStore, createSettingsRouter } = require('./lib/settings');
@@ -146,6 +147,8 @@ if (require.main === module) {
 
 async function main() {
   const port = Number(process.env.PORT) || 3000;
+  // Only this computer by default: the tunnel or reverse proxy runs here, and nothing else on the network should reach the app directly.
+  const host = process.env.HOST || '127.0.0.1';
   // Positive-number env var, or the default.
   const num = (name, fallback) => (Number(process.env[name]) > 0 ? Number(process.env[name]) : fallback);
   const limits = process.env.MAX_COMPILES ? { maxCompiles: num('MAX_COMPILES', undefined) } : {};
@@ -167,6 +170,9 @@ async function main() {
   });
   if (app.locals.exams) app.locals.exams.startSweeper(); // submits sittings whose time ran out, finishes marking after a restart
   const server = http.createServer(app);
+  // Only the networks in ALLOWED_NETS (and this computer) may connect at all: others are dropped before a single byte is read.
+  const allowed = createNetAllow(process.env.ALLOWED_NETS);
+  if (allowed) server.on('connection', (socket) => { if (!allowed(socket.remoteAddress)) socket.destroy(); });
   const guards = db ? createGuards(db) : null;
   attachInteractive(server, {
     runner,
@@ -187,7 +193,7 @@ async function main() {
   runner.available().then((ok) =>
     console.log(ok ? `Runner ready (Docker image ${runner.image})` : `Runner NOT available: cannot use Docker image "${runner.image}"`)
   );
-  server.listen(port, () => console.log(`compiler-web listening on port ${port}`));
+  server.listen(port, host, () => console.log(`compiler-web listening on ${host}:${port}`));
 }
 
 module.exports = { createApp, attachInteractive };
