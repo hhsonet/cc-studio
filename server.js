@@ -15,6 +15,7 @@ const { createAuthRouter, createGuards } = require('./lib/auth');
 const { createClassesRouter } = require('./lib/classes');
 const { createExamsRouter } = require('./lib/exams');
 const { createActivity, noActivity } = require('./lib/activity');
+const { createMarksRouter } = require('./lib/marks');
 const { createGithubRouter } = require('./lib/github');
 const { createSettingsStore, createSettingsRouter } = require('./lib/settings');
 const { createAdminRouter } = require('./lib/admin');
@@ -95,6 +96,7 @@ function createApp({ runner, db, github = {}, logger = console } = {}) {
     // Exams: marked in the same sandbox as the editor's Run, and submitted by the server when the time runs out.
     app.locals.exams = createExamsRouter({ db, runner, logger, trustProxy: app.get('trust proxy') !== false, activity });
     app.use('/api/exams', app.locals.exams);
+    app.use('/api/marks', createMarksRouter({ db, logger }));
     // GitHub app settings: saved by an admin (Admin page), with the environment as the default.
     const settings = createSettingsStore({
       db,

@@ -157,3 +157,29 @@ td.x-flag-none { color: var(--mu2); font-size: 12px; }
 .x-replay-info { margin: 6px 0 0; color: var(--mu); font-size: 12px; }
 .x-replay-info.x-warn { color: #e0a96f; }
 .x-replay-code { max-height: 360px; }
+
+/* Marks (gradebook) */
+#marks-card { grid-column: 1 / -1; }
+.m-tools { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin: 12px 0 16px; }
+.m-tools .inline-form { padding: 12px; border: 1px solid var(--bd2); border-radius: 8px; }
+.m-max input { width: 90px; }
+table.m-table { font-size: 14px; }
+.m-table th.m-col { min-width: 120px; max-width: 180px; vertical-align: bottom; text-transform: none; letter-spacing: 0; }
+.m-col-top { display: flex; align-items: center; gap: 4px; }
+.m-col-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font: 600 13px var(--sans); }
+.m-col-sub { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; color: var(--mu); font: 400 11px var(--sans); }
+.m-col-sub .pill { font-size: 10px; padding: 0 6px; }
+.m-menu { position: relative; }
+.m-menu summary { list-style: none; cursor: pointer; padding: 0 6px; border-radius: 4px; color: var(--mu); font-weight: 700; }
+.m-menu summary::-webkit-details-marker { display: none; }
+.m-menu summary:hover, .m-menu[open] summary { background: var(--hov); color: var(--fg); }
+.m-menu-list { position: absolute; z-index: 20; right: 0; top: 22px; display: grid; gap: 4px; min-width: 190px; padding: 8px; background: var(--bg2); border: 1px solid var(--bd2); border-radius: 8px; box-shadow: 0 8px 24px #0006; }
+.m-menu-list .btn { text-align: left; }
+input.m-cell { width: 84px; margin: 0; padding: 5px 8px; font: 14px var(--mono); }
+input.m-cell::-webkit-inner-spin-button { opacity: 0.4; }
+input.m-cell.m-saving { border-color: var(--mu); }
+input.m-cell.m-saved { border-color: var(--ok, #6fcf97); }
+input.m-cell.m-bad { border-color: var(--err); color: var(--err); }
+td.m-total { white-space: nowrap; font-weight: 600; }
+#m-foot td { padding-top: 10px; border-top: 1px solid var(--bd2); color: var(--mu); font-size: 12px; white-space: nowrap; }
+.m-mine-total { font-weight: 700; }

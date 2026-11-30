@@ -41,10 +41,11 @@
         <div id="d-tabs" class="tabs" role="tablist" hidden>
           <button id="tab-overview" class="tab" type="button" role="tab" data-tab="overview" aria-selected="true">Overview</button>
           <button id="tab-exams" class="tab" type="button" role="tab" data-tab="exams" aria-selected="false">Exams</button>
+          <button id="tab-marks" class="tab" type="button" role="tab" data-tab="marks" aria-selected="false">Marks</button>
           <button id="tab-progress" class="tab" type="button" role="tab" data-tab="progress" aria-selected="false">Progress</button>
         </div>
         <div class="search-row" role="search">
-          <input id="d-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search students, assignments and exams" aria-label="Search this class">
+          <input id="d-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search students, assignments, exams and marks" aria-label="Search this class">
           <span id="d-search-n" class="muted small" role="status"></span>
         </div>
       </section>
@@ -150,6 +151,44 @@
         <div id="x-review" hidden></div>
       </section>
 
+      <!-- Marks: the gradebook. Teachers add columns and type marks or import an exam; students see published columns. public/marks.js -->
+      <section id="marks-card" class="card" data-pane="marks">
+        <div class="row">
+          <div class="grow">
+            <h2>Marks</h2>
+            <p id="m-sub" class="muted small"></p>
+          </div>
+          <button id="m-export" class="btn" type="button" hidden>Export CSV</button>
+        </div>
+        <p id="m-msg" class="msg" role="status" hidden></p>
+        <div id="m-tools" class="m-tools" hidden>
+          <form id="m-add" class="inline-form" novalidate>
+            <label class="grow">New column
+              <input id="m-title" type="text" maxlength="60" autocomplete="off" placeholder="Lab 1, Quiz 2, Attendance…">
+            </label>
+            <label class="m-max">Out of
+              <input id="m-max" type="number" min="0.5" max="10000" step="0.5" value="10">
+            </label>
+            <button class="btn primary" type="submit">Add column</button>
+          </form>
+          <form id="m-import" class="inline-form" novalidate>
+            <label class="grow">Or bring in an exam's results
+              <select id="m-exam"></select>
+            </label>
+            <button class="btn" type="submit">Import exam</button>
+          </form>
+        </div>
+        <p id="m-empty" class="muted" hidden></p>
+        <div class="table-wrap">
+          <table id="m-table" class="progress m-table" hidden>
+            <thead id="m-head"></thead>
+            <tbody id="m-body"></tbody>
+            <tfoot id="m-foot"></tfoot>
+          </table>
+        </div>
+        <ul id="m-mine" class="list m-mine" hidden></ul>
+      </section>
+
       <section id="progress-card" class="card" data-pane="progress">
         <div class="row">
           <div class="grow">
@@ -205,6 +244,7 @@
   <script src="avatar.js"></script>
   <script src="shell.js"></script>
   <script src="exams.js"></script>
+  <script src="marks.js"></script>
   <script src="classes.js"></script>
 </body>
 </html>

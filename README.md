@@ -191,6 +191,10 @@ Run it again for the same username to reset that account's password.
 
 Profile and Home show a GitHub-style contributions grid for the last 53 weeks, with streaks and totals. One contribution is a compile (Run over the WebSocket, counted when the person is signed in), a stretch of saved editing (at most one per 10 minutes), a GitHub push, an exam submission made by the student, or an assignment's starter code copied in. Counts are kept per person per day in `activity_days`, by day in `ACTIVITY_TZ` (default `Asia/Dhaka`); `GET /api/activity` returns your own. Counting started with this feature: earlier activity was not recorded.
 
+### Marks
+
+Each class has a **Marks** tab: the gradebook. Nothing fills in by itself. The teacher adds a column for anything they mark (name and maximum), types marks into the cells (each is saved on leaving it; Enter moves down like a spreadsheet), or imports an exam's results into a new column, and imports it again when they want newer exam marks. Columns can be renamed, moved and deleted, and stay hidden from students until published. The table shows each student's total and percentage and each column's class average, and exports to CSV. Students see their own marks in published columns, with their total. Tables: `mark_columns`, `marks`; API under `/api/marks`.
+
 ### Exams
 
 A teacher opens a class, picks the **Exams** tab and writes an exam, and ticks the classes that get it (one exam can go to several sections; results list them together with each student's class; a class can be taken off while none of its students has started): a title, a time limit, an optional opening and closing time, and up to 20 coding questions (C or C++), each with starter code and up to 20 test cases (input on stdin, expected output, optionally hidden from students). Publishing it makes it appear for the class.
