@@ -30,6 +30,14 @@
   let me = null;
 
   function showTab(name) {
+    const profile = /^user=(\d+)$/.exec(name);
+    $('pane-user').hidden = !profile;
+    if (profile) {
+      for (const id of TABS) $(`pane-${id}`).hidden = true;
+      window.CCShell.setActive(NAV_KEYS.users);
+      window.scrollTo(0, 0);
+      return loadProfile(profile[1]);
+    }
     if (!TABS.includes(name)) name = 'overview';
     for (const id of TABS) $(`pane-${id}`).hidden = id !== name;
     window.CCShell.setActive(NAV_KEYS[name]);
@@ -90,7 +98,7 @@
   function accountRow(u) {
     return el('li', null,
       el('span', { className: 'avatar sm', textContent: initials(u) }),
-      el('span', { className: 'name', textContent: who(u) }),
+      el('span', { className: 'name' }, profileLink(u)),
       el('span', { className: 'chip', textContent: ROLE_NAMES[u.role] || u.role }),
       el('span', { className: 'meta', textContent: fmtDate(u.createdAt) }));
   }
@@ -192,7 +200,7 @@
         });
         roleCell.append(sel);
       }
-      const actions = el('div', { className: 'actions-cell' });
+      const actions = el('div', { className: 'actions-cell' }, el('a', { className: 'btn small', href: `#user=${u.id}`, textContent: 'Profile' }));
       if (!isMe && u.role !== 'superadmin') {
         actions.append(
           button('Reset password', '', async () => {
@@ -208,7 +216,7 @@
           }));
       }
       body.append(el('tr', null,
-        el('td', { className: 'user' }, isMe ? `${who(u)} (you)` : who(u), u.studentId ? el('span', { className: 'sid', textContent: u.studentId }) : null),
+        el('td', { className: 'user' }, profileLink(u, isMe ? `${who(u)} (you)` : who(u)), u.studentId ? el('span', { className: 'sid', textContent: u.studentId }) : null),
         roleCell,
         el('td', { textContent: signIn }),
         el('td', { textContent: fmtDate(u.createdAt) }),
@@ -218,6 +226,67 @@
   }
   $('u-q').addEventListener('input', () => { clearTimeout(userTimer); userTimer = setTimeout(loadUsers, 250); });
   $('u-role').addEventListener('change', loadUsers);
+
+  // ================= One user's profile (read-only) =================
+
+  const profileLink = (u, text) => el('a', { href: `#user=${u.id}`, textContent: text || who(u), title: `Open ${who(u)}'s profile` });
+
+  async function loadProfile(id) {
+    message('up-msg', '');
+    $('up-body').hidden = true;
+    const r = await call('GET', `/admin/users/${id}`);
+    if (!r.ok) {
+      window.CCShell.setCrumb(['Admin', 'Users']);
+      return message('up-msg', (r.json && r.json.error) || 'Could not load this profile.', 'err');
+    }
+    const { user: u, teaches, joined, exams } = r.json;
+    window.CCShell.setCrumb(['Admin', 'Users', who(u)]);
+    document.title = `${who(u)} · Admin · cc-studio`;
+
+    $('up-avatar').textContent = initials(u);
+    $('up-name').textContent = who(u);
+    $('up-sub').textContent = [u.username && u.username !== who(u) ? `@${u.username}` : null, u.studentId ? `Student ID ${u.studentId}` : null].filter(Boolean).join(' · ');
+    $('up-role').textContent = ROLE_NAMES[u.role] || u.role;
+
+    const kv = (label, value) => el('div', null, el('dt', { textContent: label }), el('dd', null, value));
+    const signIn = [u.hasPassword ? 'Password' : null, u.githubLinked ? 'GitHub' : null].filter(Boolean).join(' + ') || '—';
+    const enc = encodeURIComponent;
+    let github = 'Not connected';
+    if (u.githubLogin) {
+      const path = u.githubRepo ? `${enc(u.githubLogin)}/${enc(u.githubRepo)}` : enc(u.githubLogin);
+      github = el('a', { href: `https://github.com/${path}`, target: '_blank', rel: 'noopener noreferrer', textContent: u.githubRepo ? `${u.githubLogin}/${u.githubRepo}` : `@${u.githubLogin} (no repo linked)` });
+    }
+    $('up-facts').replaceChildren(
+      kv('Email', u.email || '—'), kv('Username', u.username || '—'), kv('Joined', fmtDate(u.createdAt)), kv('Signs in with', signIn),
+      kv('GitHub', github), kv('Saved files', String(u.fileCount)), kv('Last saved', fmtDateTime(u.savedAt)),
+      kv('Signed in on', `${u.sessions} ${u.sessions === 1 ? 'device' : 'devices'} now`));
+
+    // A fresh holder each time, so a slow answer for the previous profile lands in a detached node.
+    const holder = el('div');
+    holder.dataset.heatmap = String(u.id);
+    $('up-heatmap').replaceChildren(holder);
+    window.CCHeatmap.load(holder);
+
+    $('up-teaches-card').hidden = teaches.length === 0 && u.role === 'student';
+    $('up-teaches').replaceChildren(...(teaches.length ? teaches.map((c) => el('tr', null,
+      el('td', { className: 'user', textContent: c.name }), el('td', { textContent: String(c.students) }), el('td', { className: 'mono', textContent: c.code }), el('td', { textContent: fmtDate(c.createdAt) })))
+      : [el('tr', null, el('td', { colSpan: 4, className: 'muted', textContent: 'No classes.' }))]));
+    $('up-joined-card').hidden = joined.length === 0 && u.role !== 'student';
+    $('up-joined').replaceChildren(...(joined.length ? joined.map((c) => el('tr', null,
+      el('td', { className: 'user', textContent: c.name }), el('td', { textContent: c.teacher }), el('td', { textContent: fmtDate(c.joinedAt) })))
+      : [el('tr', null, el('td', { colSpan: 3, className: 'muted', textContent: 'Not in any class.' }))]));
+    $('up-exams-card').hidden = exams.length === 0 && u.role !== 'student';
+    const score = (x) => {
+      if (!x.submittedAt) return 'Not submitted';
+      if (x.score === null) return x.grading === 'error' ? 'Marking failed' : 'Being marked';
+      return `${x.score} / ${x.outOf}`;
+    };
+    $('up-exams').replaceChildren(...(exams.length ? exams.map((x) => el('tr', null,
+      el('td', { className: 'user', textContent: x.title }), el('td', { textContent: x.className }), el('td', { textContent: fmtDateTime(x.startedAt) }),
+      el('td', { textContent: x.submittedAt ? `${fmtDateTime(x.submittedAt)}${x.auto ? ' (time up)' : ''}` : '—' }), el('td', { textContent: score(x) })))
+      : [el('tr', null, el('td', { colSpan: 5, className: 'muted', textContent: 'No exams taken.' }))]));
+    $('up-body').hidden = false;
+  }
 
   // ================= Classes =================
 

@@ -49,6 +49,10 @@ test('activity: what counts, and the year summary', { skip: !DB_URL && 'DATABASE
   assert.equal(a.total, 0);
   assert.equal(a.timeZone, 'Asia/Dhaka');
   assert.match(a.today, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(a.weeks, 15);
+  assert.equal(new Date(`${a.from}T00:00:00Z`).getUTCDay(), 0); // starts on a Sunday ...
+  const span = (Date.parse(`${a.today}T00:00:00Z`) - Date.parse(`${a.from}T00:00:00Z`)) / 864e5;
+  assert.ok(span >= 98 && span <= 104, `${span}`); // ... 14 weeks before this week's Sunday
   assert.deepEqual(a.streak, { current: 0, longest: 0 });
 
   // Saving counts once per ten minutes, however often the editor saves.
@@ -65,9 +69,9 @@ test('activity: what counts, and the year summary', { skip: !DB_URL && 'DATABASE
   assert.deepEqual(a.totals, { runs: 2, edits: 1, pushes: 0, submits: 0, starts: 0 });
   assert.deepEqual(a.streak, { current: 1, longest: 1 });
 
-  // Earlier days, and days older than a year are left out.
+  // Earlier days count; days before the 15 weeks are left out.
   await db.query(
-    `INSERT INTO activity_days (user_id, day, runs) VALUES ($1, $2::date - 1, 4), ($1, $2::date - 2, 1), ($1, $2::date - 400, 9)`, [sam.id, a.today]);
+    `INSERT INTO activity_days (user_id, day, runs) VALUES ($1, $2::date - 1, 4), ($1, $2::date - 2, 1), ($1, $2::date - 130, 9)`, [sam.id, a.today]);
   a = (await call('GET', '/api/activity', undefined, sam.cookie)).json;
   assert.equal(a.total, 8);
   assert.equal(a.activeDays, 3);
@@ -85,4 +89,59 @@ test('activity: what counts, and the year summary', { skip: !DB_URL && 'DATABASE
 
   // Each person sees only their own.
   assert.equal((await call('GET', '/api/activity', undefined, other.cookie)).json.total, 0);
+
+  // Someone else's grid: their teacher and the super admin may; other students and other teachers may not.
+  const stranger = await signup('stranger@example.com');
+  const otherTeacher = await signup('teacher2@example.com');
+  await db.query("UPDATE users SET role = 'teacher' WHERE id = $1", [otherTeacher.id]);
+  const boss = await signup('boss@example.com');
+  await db.query("UPDATE users SET role = 'superadmin' WHERE id = $1", [boss.id]);
+  const seen = await call('GET', `/api/activity/${sam.id}`, undefined, other.cookie);
+  assert.equal(seen.status, 200);
+  assert.equal(seen.json.total, a.total);
+  assert.equal(seen.json.user.name, 'Test Person');
+  assert.equal((await call('GET', `/api/activity/${sam.id}`, undefined, boss.cookie)).json.total, a.total);
+  assert.equal((await call('GET', `/api/activity/${sam.id}`, undefined, sam.cookie)).status, 200); // their own
+  assert.equal((await call('GET', `/api/activity/${sam.id}`, undefined, stranger.cookie)).status, 404);
+  assert.equal((await call('GET', `/api/activity/${sam.id}`, undefined, otherTeacher.cookie)).status, 404);
+  assert.equal((await call('GET', `/api/activity/${other.id}`, undefined, sam.cookie)).status, 404); // a student cannot look at their teacher
+  assert.equal((await call('GET', '/api/activity/99999', undefined, boss.cookie)).status, 404);
+  assert.equal((await call('GET', '/api/activity/abc', undefined, boss.cookie)).status, 400);
+  assert.equal((await call('GET', `/api/activity/${sam.id}`)).status, 401);
+
+  // The roster strips: the last 12 weeks per student, for the class's teacher only.
+  const strips = await call('GET', `/api/activity/class/${klass.id}`, undefined, other.cookie);
+  assert.equal(strips.status, 200);
+  assert.equal(strips.json.days, 84);
+  const mine = strips.json.students[String(sam.id)];
+  assert.equal(mine.activeDays, 3); // the day 130 days ago is outside the strip ...
+  assert.equal(mine.lastActive, a.today);
+  assert.equal(mine.days.reduce((n, d) => n + d.count, 0), a.total);
+  assert.equal((await call('GET', `/api/activity/class/${klass.id}`, undefined, otherTeacher.cookie)).status, 404);
+  assert.equal((await call('GET', `/api/activity/class/${klass.id}`, undefined, sam.cookie)).status, 404);
+  assert.equal((await call('GET', `/api/activity/class/${klass.id}`, undefined, boss.cookie)).status, 200);
+
+  // The super admin's read-only profile of anyone.
+  const prof = await call('GET', `/api/admin/users/${sam.id}`, undefined, boss.cookie);
+  assert.equal(prof.status, 200);
+  assert.equal(prof.json.user.email, 'sam@example.com');
+  assert.equal(prof.json.user.fileCount > 0, true);
+  assert.equal(prof.json.user.password_hash, undefined);
+  assert.deepEqual(prof.json.joined.map((c) => c.name), ['C']);
+  assert.deepEqual(prof.json.teaches, []);
+  assert.deepEqual(prof.json.exams, []);
+  assert.deepEqual((await call('GET', `/api/admin/users/${other.id}`, undefined, boss.cookie)).json.teaches.map((c) => [c.name, c.students]), [['C', 1]]);
+  assert.equal((await call('GET', `/api/admin/users/${sam.id}`, undefined, other.cookie)).status, 403);
+  assert.equal((await call('GET', '/api/admin/users/99999', undefined, boss.cookie)).status, 404);
+
+  // Exams on the profile: the score counts the teacher's own mark over the test cases' one.
+  const exam = (await db.query("INSERT INTO exams (class_id, title, duration_min, published) VALUES ($1, 'Midterm', 30, true) RETURNING id", [klass.id])).rows[0];
+  const q1 = (await db.query("INSERT INTO exam_questions (exam_id, position, title, points) VALUES ($1, 1, 'A', 10) RETURNING id", [exam.id])).rows[0];
+  const q2 = (await db.query("INSERT INTO exam_questions (exam_id, position, title, points) VALUES ($1, 2, 'B', 5) RETURNING id", [exam.id])).rows[0];
+  await db.query(
+    `INSERT INTO exam_attempts (exam_id, user_id, deadline_at, submitted_at, grading, grades, adjust)
+     VALUES ($1, $2, now() + interval '30 minutes', now(), 'done', $3, $4)`,
+    [exam.id, sam.id, JSON.stringify({ [q1.id]: { points: 4 }, [q2.id]: { points: 5 } }), JSON.stringify({ [q1.id]: { points: 7 } })]);
+  const ex = (await call('GET', `/api/admin/users/${sam.id}`, undefined, boss.cookie)).json.exams;
+  assert.deepEqual(ex.map((x) => [x.title, x.className, x.score, x.outOf]), [['Midterm', 'C', 12, 15]]);
 });

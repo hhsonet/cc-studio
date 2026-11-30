@@ -1,6 +1,6 @@
 'use strict';
 
-// The contributions grid (like GitHub's): one square per day for the last 53 weeks, darker for busier days.
+// The contributions grid (like GitHub's): one square per day for the last 15 weeks (the server decides), darker for busier days.
 // Put <div data-heatmap></div> in a page (inside a .card); this script fills it from /api/activity and hides the card
 // when nobody is logged in. What counts is explained in lib/activity.js.
 (function () {
@@ -38,22 +38,26 @@
     const level = (c) => (!c ? 0 : Math.min(4, Math.max(1, Math.ceil((c / max) * 4))));
 
     const today = parse(data.today);
-    const first = addDays(today, -(52 * 7) - today.getUTCDay()); // the Sunday 52 weeks before this week's Sunday
+    const from = parse(data.from); // the first day shown (the server's window: the last 15 weeks, from a Sunday)
+    const first = addDays(from, -from.getUTCDay()); // the Sunday of that week
+    const cols = Math.floor((today - first) / (7 * 864e5)) + 1;
     const detail = el('p', { className: 'hm-detail', textContent: 'Point at a square to see that day.' });
     const grid = el('div', { className: 'hm-grid', role: 'grid' });
     const months = el('div', { className: 'hm-months' });
+    grid.style.gridTemplateColumns = `repeat(${cols}, 11px)`;
+    months.style.gridTemplateColumns = `repeat(${cols}, 11px)`;
     let lastMonth = -1;
-    let lastLabelCol = -10;
-    for (let col = 0; col < 53; col++) {
+    let lastLabel = null;
+    for (let col = 0; col < cols; col++) {
       const weekStart = addDays(first, col * 7);
-      const m = weekStart.getUTCMonth();
+      const shown = weekStart < from ? from : weekStart; // the first column starts part way through the week
+      const m = shown.getUTCMonth();
       if (m !== lastMonth) {
-        if (col - lastLabelCol >= 3) {
-          const label = el('span', { textContent: monthName(weekStart) });
-          label.style.gridColumn = String(col + 1);
-          months.append(label);
-          lastLabelCol = col;
-        }
+        // Two labels too close together: keep the later one (the month that has most of its weeks here).
+        if (lastLabel && col - Number(lastLabel.style.gridColumn) + 1 < 3) lastLabel.remove();
+        lastLabel = el('span', { textContent: monthName(shown) });
+        lastLabel.style.gridColumn = String(col + 1);
+        months.append(lastLabel);
         lastMonth = m;
       }
       for (let dow = 0; dow < 7; dow++) {
@@ -61,7 +65,7 @@
         const cell = el('span', { className: 'hm-cell' });
         cell.style.gridColumn = String(col + 1);
         cell.style.gridRow = String(dow + 1);
-        if (d > today) { cell.classList.add('hm-future'); grid.append(cell); continue; }
+        if (d > today || d < from) { cell.classList.add('hm-future'); grid.append(cell); continue; }
         const row = byDay.get(iso(d));
         const text = describe(d, row);
         cell.dataset.level = String(level(row ? row.count : 0));
@@ -83,7 +87,7 @@
     const { current, longest } = data.streak;
     const stat = (value, label) => el('div', { className: 'hm-stat' }, el('b', { textContent: value }), el('span', { textContent: label }));
     holder.replaceChildren(
-      el('h2', { className: 'hm-title', textContent: `${n(data.total, 'contribution', 'contributions')} in the last year` }),
+      el('h2', { className: 'hm-title', textContent: `${n(data.total, 'contribution', 'contributions')} in the last ${data.weeks || 15} weeks` }),
       el('div', { className: 'hm-box' }, scroller, el('div', { className: 'hm-foot' }, detail, legend)),
       el('div', { className: 'hm-stats' },
         stat(n(current, 'day', 'days'), 'current streak'),
@@ -103,6 +107,31 @@
     card.hidden = false;
   }
 
+  /**
+   * The small version for a roster row: the last `weeks` weeks ending today, one square per day. Levels use fixed
+   * steps (not this person's busiest day), so rows can be compared: 1-2, 3-5, 6-10, 11 or more a day.
+   */
+  function mini(days, todayStr, weeks = 12) {
+    const byDay = new Map(days.map((r) => [r.day, r.count]));
+    const level = (c) => (!c ? 0 : c <= 2 ? 1 : c <= 5 ? 2 : c <= 10 ? 3 : 4);
+    const today = parse(todayStr);
+    const first = addDays(today, -((weeks - 1) * 7) - today.getUTCDay());
+    const grid = el('span', { className: 'hm-mini' });
+    grid.style.gridTemplateColumns = `repeat(${weeks}, 7px)`;
+    for (let col = 0; col < weeks; col++) {
+      for (let dow = 0; dow < 7; dow++) {
+        const d = addDays(first, col * 7 + dow);
+        const cell = el('span', { className: 'hm-cell' });
+        cell.style.gridColumn = String(col + 1);
+        cell.style.gridRow = String(dow + 1);
+        if (d > today) cell.classList.add('hm-future');
+        else cell.dataset.level = String(level(byDay.get(iso(d)) || 0));
+        grid.append(cell);
+      }
+    }
+    return grid;
+  }
+
   for (const holder of document.querySelectorAll('[data-heatmap]')) load(holder);
-  window.CCHeatmap = { render, load };
+  window.CCHeatmap = { render, load, mini };
 })();

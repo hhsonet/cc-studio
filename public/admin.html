@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="profile.css">
   <link rel="stylesheet" href="shell.css">
   <link rel="stylesheet" href="admin.css">
+  <link rel="stylesheet" href="heatmap.css">
 </head>
 <body data-nav="admin">
   <main id="page" class="page wide">
@@ -105,6 +106,47 @@
       </section>
     </div>
 
+    <!-- One user's profile (from Users: #user=ID) -->
+    <div id="pane-user" class="pane" hidden>
+      <p><a href="#users" class="back">← All users</a></p>
+      <p id="up-msg" class="msg" role="status" hidden></p>
+      <div id="up-body" hidden>
+        <section class="card up-hero">
+          <span id="up-avatar" class="avatar"></span>
+          <div class="grow">
+            <h1 id="up-name"></h1>
+            <p id="up-sub" class="muted"></p>
+          </div>
+          <span id="up-role" class="chip"></span>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Account</h2></div>
+          <dl id="up-facts" class="kv"></dl>
+        </section>
+        <section class="card">
+          <div id="up-heatmap"></div>
+        </section>
+        <section class="card" id="up-teaches-card">
+          <div class="card-head"><h2>Classes they teach</h2></div>
+          <div class="table-wrap">
+            <table class="plain-table"><thead><tr><th>Class</th><th>Students</th><th>Join code</th><th>Created</th></tr></thead><tbody id="up-teaches"></tbody></table>
+          </div>
+        </section>
+        <section class="card" id="up-joined-card">
+          <div class="card-head"><h2>Classes they joined</h2></div>
+          <div class="table-wrap">
+            <table class="plain-table"><thead><tr><th>Class</th><th>Teacher</th><th>Joined</th></tr></thead><tbody id="up-joined"></tbody></table>
+          </div>
+        </section>
+        <section class="card" id="up-exams-card">
+          <div class="card-head"><h2>Exams</h2></div>
+          <div class="table-wrap">
+            <table class="plain-table"><thead><tr><th>Exam</th><th>Class</th><th>Started</th><th>Submitted</th><th>Score</th></tr></thead><tbody id="up-exams"></tbody></table>
+          </div>
+        </section>
+      </div>
+    </div>
+
     <!-- Classes -->
     <div id="pane-classes" class="pane" hidden>
       <div class="page-head"><h1>Classes</h1><p class="muted">Every class on the server. Teachers create and run their own; you can remove any of them.</p></div>
@@ -187,6 +229,7 @@
   <script src="theme.js"></script>
   <script src="avatar.js"></script>
   <script src="shell.js"></script>
+  <script src="heatmap.js"></script>
   <script src="admin.js"></script>
 </body>
 </html>

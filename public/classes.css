@@ -183,3 +183,13 @@ input.m-cell.m-bad { border-color: var(--err); color: var(--err); }
 td.m-total { white-space: nowrap; font-weight: 600; }
 #m-foot td { padding-top: 10px; border-top: 1px solid var(--bd2); color: var(--mu); font-size: 12px; white-space: nowrap; }
 .m-mine-total { font-weight: 700; }
+
+/* Roster activity strip and the full-year pop-up */
+td.act { white-space: nowrap; }
+.act-strip { display: inline-flex; align-items: center; gap: 10px; padding: 4px 6px; margin: -4px -6px; background: none; border: 1px solid transparent; border-radius: 6px; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.act-strip:hover, .act-strip:focus-visible { border-color: var(--bd2); background: var(--bg2); }
+.act-note { color: var(--mu); font-size: 12px; white-space: normal; max-width: 130px; line-height: 1.3; }
+.act-dialog { margin: auto; width: min(900px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 20px; background: var(--bg2); color: var(--fg); border: 1px solid var(--bd2); border-radius: 10px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5); }
+.act-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+.act-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.act-head h2 { flex: 1; margin: 0; font: 600 16px var(--sans); }

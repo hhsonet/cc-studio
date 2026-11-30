@@ -382,6 +382,7 @@ async function initMonaco() {
   m.languages.registerDocumentFormattingEditProvider('cpp', provider);
 
   const models = new Map();
+  let pasteLocked = false;
   const decorations = instance.createDecorationsCollection();
   // Inline diagnostics describe the code as it was when you compiled. Once you edit, they are stale
   // and the end-of-line message would sit in the way of typing, so drop them until the next compile.
@@ -492,6 +493,17 @@ async function initMonaco() {
       const md = models.get(path);
       if (md) { md.dispose(); models.delete(path); }
     },
+    /**
+     * Exam mode: no pasting by any route. The page already blocks the browser's paste event, but Monaco's own
+     * right-click and command-palette Paste insert text without one, so those are switched off, and anything that
+     * still gets pasted is undone at once and reported.
+     */
+    lockPaste(onPaste) {
+      if (pasteLocked) return;
+      pasteLocked = true;
+      instance.updateOptions({ contextmenu: false, dragAndDrop: false, dropIntoEditor: { enabled: false } });
+      instance.onDidPaste(() => { instance.trigger('exam', 'undo', null); onPaste(); });
+    },
     /** Drop every model so the next show() rebuilds from state.files (after a cloud copy replaced them). */
     reset() {
       instance.setModel(null);
@@ -528,6 +540,7 @@ function initFallback() {
   });
   return {
     show(path) { current = path; ta.value = state.files[path] ?? ''; },
+    lockPaste() {}, // a plain textarea only pastes through the browser's paste event, which the exam blocks
     reset() {},
     getValue: () => ta.value,
     focus: () => ta.focus(),
@@ -1480,6 +1493,7 @@ if (window.CCExam) {
       $('add-row').hidden = true;
       if (editor) editor.reset();
       openFile(state.open);
+      editorReady.then(() => { if (examHooks && examHooks.pasted) editor.lockPaste(() => examHooks && examHooks.pasted()); });
     },
     files: () => state.files,
     open: (path) => openFile(path),

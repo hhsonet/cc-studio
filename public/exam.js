@@ -74,7 +74,7 @@
       // The last submission: it is the one that counts. `submitted` is null until the student presses Submit.
       submittedAt: paper.submittedAt, count: paper.submissionCount || 0, submitted: paper.submitted,
     };
-    host.enter(files, pathOf[S.current], { changed, opened });
+    host.enter(files, pathOf[S.current], { changed, opened, pasted });
     showChrome();
     renderPane();
     host.showPanel('exam');
@@ -376,6 +376,13 @@
     note.t = setTimeout(() => { n.textContent = ''; }, ms);
   }
 
+  /** Text got into the editor by a route the browser's paste event does not cover (Monaco's own menu, the palette). It is undone. */
+  function pasted() {
+    if (S.over) return;
+    report({ type: 'paste', via: 'editor' });
+    note('Pasting is turned off during the exam.');
+  }
+
   function installGuards() {
     const ed = $('editor');
     const block = (kind, message) => (e) => {
@@ -389,6 +396,14 @@
     ed.addEventListener('paste', block('paste', 'Pasting is turned off during the exam.'), true);
     ed.addEventListener('drop', block('drop', 'Dropping text into the editor is turned off during the exam.'), true);
     ed.addEventListener('dragover', (e) => e.preventDefault(), true);
+    // Pasting and dropping by any route that still reaches the editor as an input (some keyboards, middle-click).
+    ed.addEventListener('beforeinput', (e) => {
+      if (S.over || !/^insertFrom(Paste|Drop|Yank)$/.test(e.inputType)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      report({ type: e.inputType === 'insertFromDrop' ? 'drop' : 'paste', via: 'input' });
+      note('Pasting is turned off during the exam.');
+    }, true);
     ed.addEventListener('copy', block('copy', 'Copying is turned off during the exam.'), true);
     ed.addEventListener('cut', block('copy', 'Cutting is turned off during the exam.'), true);
 

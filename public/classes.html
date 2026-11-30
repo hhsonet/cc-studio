@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="profile.css">
   <link rel="stylesheet" href="shell.css">
   <link rel="stylesheet" href="classes.css">
+  <link rel="stylesheet" href="heatmap.css">
 </head>
 <body data-nav="classes">
   <main id="page" class="page">
@@ -71,11 +72,16 @@
         <p id="r-empty" class="muted" hidden>No students yet. Share the join code above.</p>
         <div class="table-wrap">
           <table id="r-table" hidden>
-            <thead><tr><th>Student</th><th>GitHub</th><th>Joined</th><th>Last saved</th><th>Files</th><th></th></tr></thead>
+            <thead><tr><th>Student</th><th>Activity (12 weeks)</th><th>GitHub</th><th>Joined</th><th>Last saved</th><th>Files</th><th></th></tr></thead>
             <tbody id="r-body"></tbody>
           </table>
         </div>
       </section>
+
+      <dialog id="act-dialog" class="act-dialog" aria-labelledby="act-title">
+        <div class="act-head"><h2 id="act-title">Activity</h2><button id="act-close" class="btn small" type="button">Close</button></div>
+        <div id="act-body"></div>
+      </dialog>
 
       <!-- Exams: the list (students sit from here), the exam editor and the results (teachers). public/exams.js fills these in. -->
       <section id="x-list-card" class="card" data-pane="exams">
@@ -243,6 +249,7 @@
   <script src="theme.js"></script>
   <script src="avatar.js"></script>
   <script src="shell.js"></script>
+  <script src="heatmap.js"></script>
   <script src="exams.js"></script>
   <script src="marks.js"></script>
   <script src="classes.js"></script>

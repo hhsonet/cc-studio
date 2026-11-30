@@ -189,7 +189,7 @@ Run it again for the same username to reset that account's password.
 
 ### Activity
 
-Profile and Home show a GitHub-style contributions grid for the last 53 weeks, with streaks and totals. One contribution is a compile (Run over the WebSocket, counted when the person is signed in), a stretch of saved editing (at most one per 10 minutes), a GitHub push, an exam submission made by the student, or an assignment's starter code copied in. Counts are kept per person per day in `activity_days`, by day in `ACTIVITY_TZ` (default `Asia/Dhaka`); `GET /api/activity` returns your own. Counting started with this feature: earlier activity was not recorded.
+Profile and Home show a GitHub-style contributions grid for the last 15 weeks, with streaks and totals. One contribution is a compile (Run over the WebSocket, counted when the person is signed in), a stretch of saved editing (at most one per 10 minutes), a GitHub push, an exam submission made by the student, or an assignment's starter code copied in. Counts are kept per person per day in `activity_days`, by day in `ACTIVITY_TZ` (default `Asia/Dhaka`); `GET /api/activity` returns your own. Teachers see each student's last 12 weeks as a small strip on the class roster (`GET /api/activity/class/:id`) and can click it for the 15-week grid (`GET /api/activity/:userId`); the super admin can see anyone's. Students never see each other's. Counting started with this feature: earlier activity was not recorded.
 
 ### Marks
 
@@ -244,7 +244,7 @@ and the account menu has a Light and Dark switch.
 | Page | What it does |
 |------|--------------|
 | **Overview** | Accounts, classes, assignments, signed-in sessions, database size, the newest accounts, and what needs attention (for example GitHub not set up) |
-| **Users** | Search and filter everyone; change a role between student and teacher; reset a password; delete an account. Super admin accounts are protected |
+| **Users** | Search and filter everyone; change a role between student and teacher; reset a password; delete an account. Super admin accounts are protected. **Profile** opens a read-only page for one person: their details, activity grid, the classes they teach or joined, and their exams with scores |
 | **All classes** | Every class on the server with its teacher, size and join code; delete any class |
 | **GitHub settings** | The public address, Client ID, client secret (stored encrypted, never shown again) and permission. A button asks GitHub whether it knows the Client ID |
 
@@ -431,7 +431,7 @@ JSON over HTTP, under `/api`, only when `DATABASE_URL` is set. Everything except
 | Account | `POST /signup`, `/login`, `/logout`, `/password` · `GET /me` · `GET`/`PUT /workspace` |
 | Classes | `GET`/`POST /classes` · `POST /classes/join` · `GET`/`DELETE /classes/:id` · `/classes/:id/students/:uid` (remove, reset password, read workspace) · `/classes/:id/assignments` (add, delete, start) · `POST /classes/:id/shares` · `DELETE /classes/:id/membership` (leave) |
 | GitHub | `GET /github/status`, `/repos`, `/commits` · `PUT`/`DELETE /github/repo` · `DELETE /github` (disconnect) · `POST /github/export`, `/import` · connect: `/github/device/start`, `/github/device/poll`, `/github/oauth/connect` · sign in: `/github/login/status`, `/github/login/start`, `/github/login/poll`, `/github/oauth/login`, `/github/oauth/callback` |
-| Admin (super admin) | `GET /admin/stats`, `/admin/users`, `/admin/classes` · `PUT /admin/users/:id/role` · `POST /admin/users/:id/password` · `DELETE /admin/users/:id`, `/admin/classes/:id` · `GET`/`PUT /admin/settings/github` · `POST /admin/settings/github/check` |
+| Admin (super admin) | `GET /admin/stats`, `/admin/users`, `/admin/users/:id`, `/admin/classes` · `PUT /admin/users/:id/role` · `POST /admin/users/:id/password` · `DELETE /admin/users/:id`, `/admin/classes/:id` · `GET`/`PUT /admin/settings/github` · `POST /admin/settings/github/check` |
 
 ## WebSocket protocol
 

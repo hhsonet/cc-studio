@@ -249,7 +249,47 @@
     return el('a', { className: 'repo', href: `https://github.com/${enc(s.githubLogin)}/${enc(s.githubRepo)}`, target: '_blank', rel: 'noopener noreferrer', title: 'Open on GitHub', textContent: `${s.githubLogin}/${s.githubRepo}` });
   }
 
+  // ---- Activity: a 12-week strip per student on the roster; clicking it opens their 15-week grid ----
+  const fmtDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+
+  function openActivity(s) {
+    $('act-title').textContent = `${who(s)}: activity`;
+    const holder = el('div'); // fresh each time, so a slow answer for another student lands nowhere
+    holder.dataset.heatmap = String(s.id);
+    holder.append(el('p', { className: 'muted', textContent: 'Loading…' }));
+    $('act-body').replaceChildren(holder);
+    window.CCHeatmap.load(holder).then(() => {
+      if (holder.hidden) { holder.hidden = false; holder.replaceChildren(el('p', { className: 'muted', textContent: 'Could not load the activity.' })); }
+    });
+    $('act-dialog').showModal();
+  }
+  $('act-close').addEventListener('click', () => $('act-dialog').close());
+  $('act-dialog').addEventListener('click', (e) => { if (e.target === $('act-dialog')) $('act-dialog').close(); }); // click outside
+
+  async function loadStrips(c) {
+    const r = await call('GET', `/activity/class/${c.id}`);
+    if (!r.ok || String(current) !== String(c.id)) return;
+    const { today, students } = r.json;
+    for (const s of c.students) {
+      const cell = document.querySelector(`#r-body td.act[data-uid="${s.id}"]`);
+      if (!cell) continue;
+      const a = students[s.id] || { days: [], activeDays: 0, lastActive: null };
+      const note = a.lastActive ? `${a.activeDays} active ${a.activeDays === 1 ? 'day' : 'days'} · last ${a.lastActive === today ? 'today' : fmtDay(a.lastActive)}` : 'No activity yet';
+      const btn = el('button', { type: 'button', className: 'act-strip', title: `${note}. Click for the last 15 weeks.`, 'aria-label': `${who(s)}: ${note}. Open the full activity grid.` },
+        window.CCHeatmap.mini(a.days, today), el('span', { className: 'act-note', textContent: note }));
+      btn.addEventListener('click', () => openActivity(s));
+      cell.replaceChildren(btn);
+    }
+  }
+
+  function actCell(s) {
+    const td = el('td', { className: 'act' });
+    td.dataset.uid = String(s.id);
+    return td;
+  }
+
   function renderRoster(c) {
+    if (c.students.length) loadStrips(c);
     $('r-count').textContent = `(${c.students.length})`;
     $('r-empty').hidden = c.students.length > 0;
     $('r-table').hidden = c.students.length === 0;
@@ -275,6 +315,7 @@
       const tr = el('tr', null,
         el('td', { className: 'user' }, el('span', { className: 'uname' }, who(s), s.studentId ? el('span', { className: 'sid', textContent: s.studentId }) : null),
           contact ? el('span', { className: 'ucontact', textContent: contact }) : null),
+        actCell(s),
         el('td', { className: 'gh' }, githubCell(s)),
         el('td', { textContent: fmtDate(s.joinedAt) }),
         el('td', { textContent: fmtDateTime(s.savedAt) }),
