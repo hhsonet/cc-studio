@@ -588,3 +588,28 @@ test('runner: runaway output is cut off', async () => {
 test('cleanup: fake docker state dir removed', () => {
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
+
+test('a run by a signed-in person counts in their activity; an invalid one or an anonymous one does not', async () => {
+  const recorded = [];
+  const srv = await startServer({
+    runner: fakeRunner(),
+    attachOptions: {
+      identify: async (req) => (String(req.headers.cookie || '').includes('who=7') ? { id: 7 } : null),
+      activity: { record: (id, kind) => recorded.push([id, kind]) },
+    },
+  });
+  const me = connect(srv.wsUrl, { headers: { cookie: 'who=7' } });
+  const anon = connect(srv.wsUrl);
+  try {
+    await me.opened;
+    await anon.opened;
+    me.send({ type: 'run', language: 'python', source_code: 'x' });
+    await me.next((m) => m.type === 'error');
+    me.send(goodRun);
+    await me.next((m) => m.type === 'started');
+    anon.send(goodRun);
+    await anon.next((m) => m.type === 'started');
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(recorded, [[7, 'run']]);
+  } finally { me.close(); anon.close(); await srv.close(); }
+});

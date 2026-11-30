@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="fonts.css">
   <link rel="stylesheet" href="profile.css">
   <link rel="stylesheet" href="shell.css">
+  <link rel="stylesheet" href="heatmap.css">
 </head>
 <body data-nav="profile">
   <main id="page" class="page">
@@ -27,6 +28,10 @@
           <span id="role" class="chip" hidden></span>
         </div>
         <button id="logout" class="btn" type="button">Log out</button>
+      </section>
+
+      <section id="activity-card" class="card activity-card" hidden>
+        <div data-heatmap></div>
       </section>
 
       <section id="details-card" class="card">
@@ -118,6 +123,7 @@
   <script src="theme.js"></script>
   <script src="avatar.js"></script>
   <script src="shell.js"></script>
+  <script src="heatmap.js"></script>
   <script src="profile.js"></script>
 </body>
 </html>

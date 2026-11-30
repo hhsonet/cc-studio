@@ -1,0 +1,21 @@
+/* Home: a student's (or teacher's) overview of their classes, exams and new work. */
+.home { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.home > .card { margin: 0; }
+.home .hello { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.home .hello h1 { margin: 0 0 4px; }
+.home .hello p { margin: 0; }
+@media (min-width: 1000px) {
+  .home { grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); }
+  #h-exams-card { grid-column: 1; }
+  #h-work-card { grid-column: 1; }
+  #h-classes-card { grid-column: 2; grid-row: 3 / span 2; }
+}
+.h-group { margin: 14px 0 4px; color: var(--mu); font: 600 11px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; }
+.h-group:first-child { margin-top: 4px; }
+.h-left { font: 600 13px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.h-left.warn { color: #e0a96f; }
+.home .list li { padding: 10px 0; }
+.home .list .sub { display: block; width: 100%; margin-top: -6px; color: var(--mu); font-size: 12px; }
+.p-live { color: #e0a96f; border-color: #e0a96f; }
+#activity-card { grid-column: 1 / -1; grid-row: 2; }
+@media (max-width: 999px) { #activity-card { grid-row: auto; } }

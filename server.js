@@ -11,9 +11,10 @@ const helmet = require('helmet');
 const { createDockerRunner } = require('./lib/runner');
 const { attachInteractive } = require('./lib/interactive');
 const { createDb } = require('./lib/db');
-const { createAuthRouter } = require('./lib/auth');
+const { createAuthRouter, createGuards } = require('./lib/auth');
 const { createClassesRouter } = require('./lib/classes');
 const { createExamsRouter } = require('./lib/exams');
+const { createActivity, noActivity } = require('./lib/activity');
 const { createGithubRouter } = require('./lib/github');
 const { createSettingsStore, createSettingsRouter } = require('./lib/settings');
 const { createAdminRouter } = require('./lib/admin');
@@ -85,10 +86,14 @@ function createApp({ runner, db, github = {}, logger = console } = {}) {
   );
 
   // Accounts and cloud-saved files. Without a database the app still works, just without login.
+  // What each person does each day (compiles, edits, pushes, submissions), for the contributions grid.
+  const activity = db ? createActivity({ db, logger }) : noActivity;
+  app.locals.activity = activity;
   if (db) {
-    app.use('/api/classes', createClassesRouter({ db, logger, tokenKey: github.tokenKey, fetchImpl: github.fetchImpl }));
+    app.use('/api/activity', activity.router());
+    app.use('/api/classes', createClassesRouter({ db, logger, tokenKey: github.tokenKey, fetchImpl: github.fetchImpl, activity }));
     // Exams: marked in the same sandbox as the editor's Run, and submitted by the server when the time runs out.
-    app.locals.exams = createExamsRouter({ db, runner, logger, trustProxy: app.get('trust proxy') !== false });
+    app.locals.exams = createExamsRouter({ db, runner, logger, trustProxy: app.get('trust proxy') !== false, activity });
     app.use('/api/exams', app.locals.exams);
     // GitHub app settings: saved by an admin (Admin page), with the environment as the default.
     const settings = createSettingsStore({
@@ -98,8 +103,8 @@ function createApp({ runner, db, github = {}, logger = console } = {}) {
     });
     app.use('/api/admin/settings', createSettingsRouter({ db, settings, fetchImpl: github.fetchImpl, logger }));
     app.use('/api/admin', createAdminRouter({ db, logger }));
-    app.use('/api/github', createGithubRouter({ db, settings, tokenKey: github.tokenKey, fetchImpl: github.fetchImpl, logger }));
-    app.use('/api', createAuthRouter({ db, logger }));
+    app.use('/api/github', createGithubRouter({ db, settings, tokenKey: github.tokenKey, fetchImpl: github.fetchImpl, logger, activity }));
+    app.use('/api', createAuthRouter({ db, logger, activity }));
   }
 
   // The formatter is a 2.5 MB file that never changes: let browsers keep it.
@@ -160,8 +165,14 @@ async function main() {
   });
   if (app.locals.exams) app.locals.exams.startSweeper(); // submits sittings whose time ran out, finishes marking after a restart
   const server = http.createServer(app);
+  const guards = db ? createGuards(db) : null;
   attachInteractive(server, {
     runner,
+    // Who is running code (from the session cookie on the WebSocket), so a compile counts in their activity.
+    identify: guards ? (req) => guards.loadUser(req) : null,
+    activity: app.locals.activity,
+    // A compile of an exam file during an exam goes into that sitting's record (how often each answer was compiled).
+    onRunDone: app.locals.exams ? (u, run) => app.locals.exams.noteRun(u.id, run) : null,
     // Behind Caddy on the same host the real client IP is in X-Forwarded-For; only believe it
     // from loopback, otherwise anyone could dodge the per-IP limits by spoofing it.
     trustLoopbackProxy: process.env.TRUST_PROXY !== 'false',

@@ -8,7 +8,7 @@ const { Client } = require('pg');
 const { createDb } = require('../lib/db');
 const { createApp } = require('../server');
 const { normalizeOutput, sameOutput, gradeQuestion, autoPoints } = require('../lib/examgrade');
-const { cleanExam, summariseEvents, requestIp, ipSummary } = require('../lib/exams');
+const { cleanExam, summariseEvents, requestIp, ipSummary, deviceOf, deviceSummary } = require('../lib/exams');
 
 // A stand-in for the Docker runner. What a "program" prints depends on its text: UPPER prints its input in capitals,
 // CONST42 prints 42, BROKEN does not compile, anything else prints nothing.
@@ -94,6 +94,23 @@ test('the student IP comes from the tunnel only when the request is from loopbac
   assert.deepEqual(ipSummary({ submitIp: '1.1.1.1', ips: [{ ip: '2.2.2.2' }, { ip: '1.1.1.1' }] }), { ip: '1.1.1.1', ipCount: 2 });
   assert.deepEqual(ipSummary({ submitIp: null, ips: [{ ip: '2.2.2.2' }, { ip: '3.3.3.3' }] }), { ip: '3.3.3.3', ipCount: 2 });
   assert.deepEqual(ipSummary({}), { ip: null, ipCount: 0 });
+});
+
+test('the device is read from the browser', () => {
+  const label = (ua) => deviceOf(ua).label;
+  assert.equal(label('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'), 'Computer · Windows · Chrome');
+  assert.equal(label('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Edg/130.0'), 'Computer · Windows · Edge');
+  assert.equal(label('Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36'), 'Phone · Android · Chrome');
+  assert.equal(label('Mozilla/5.0 (Linux; Android 13; SAMSUNG SM-X200) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0 Safari/537.36'), 'Tablet · Android · Samsung Internet');
+  assert.equal(label('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'), 'Phone · iOS · Safari');
+  assert.equal(label('Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0 Mobile/15E148 Safari/604.1'), 'Tablet · iOS · Chrome');
+  assert.equal(label('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15'), 'Computer · macOS · Safari');
+  assert.equal(label('Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0'), 'Computer · Linux · Firefox');
+  assert.equal(label('Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'), 'Computer · ChromeOS · Chrome');
+  assert.equal(deviceOf(''), null);
+  assert.deepEqual(deviceSummary({ submitDevice: 'Phone · iOS · Safari', devices: [{ label: 'a' }, { label: 'b' }] }), { device: 'Phone · iOS · Safari', deviceCount: 2 });
+  assert.deepEqual(deviceSummary({ devices: [{ label: 'a' }, { label: 'b' }] }), { device: 'b', deviceCount: 2 });
+  assert.deepEqual(deviceSummary({}), { device: null, deviceCount: 0 });
 });
 
 test('page reports are boiled down for the teacher', () => {
@@ -182,6 +199,36 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     assert.equal((await call('POST', `/api/exams/${examId}/publish`, { published: true }, teacher.cookie)).status, 200);
   });
 
+  await t.test('the Home page lists exams across all my classes', async () => {
+    const mine = await call('GET', '/api/exams/mine', undefined, ann.cookie);
+    assert.equal(mine.status, 200);
+    assert.equal(mine.json.role, 'student');
+    assert.ok(mine.json.serverNow);
+    assert.equal(mine.json.exams.length, 1);
+    assert.equal(mine.json.exams[0].className, 'CS101');
+    assert.equal(mine.json.exams[0].state, 'open');
+    assert.deepEqual((await call('GET', '/api/exams/mine', undefined, outsider.cookie)).json.exams, []); // not in the class
+    const t1 = await call('GET', '/api/exams/mine', undefined, teacher.cookie);
+    assert.equal(t1.json.role, 'teacher');
+    assert.equal(t1.json.exams[0].sitting, 0);
+    assert.deepEqual((await call('GET', '/api/exams/mine', undefined, teacher2.cookie)).json.exams, []);
+    assert.equal((await call('GET', '/api/exams/mine')).status, 401);
+
+    // ...and the newest assignments, with how far I got
+    const { rows } = await db.query(
+      "INSERT INTO assignments (class_id, title, folder, files) VALUES ($1, 'Lab 1', 'lab-1', $2) RETURNING id", [klass.id, JSON.stringify({ 'main.c': 'int main(){}' })]);
+    let recent = await call('GET', '/api/classes/recent', undefined, ann.cookie);
+    assert.equal(recent.status, 200);
+    assert.deepEqual(recent.json.items.map((a) => [a.title, a.className, a.status, a.fileCount]), [['Lab 1', 'CS101', 'none', 1]]);
+    assert.ok(!('files' in recent.json.items[0]));
+    assert.equal((await call('POST', `/api/classes/${klass.id}/assignments/${rows[0].id}/start`, {}, ann.cookie)).status, 200);
+    recent = await call('GET', '/api/classes/recent', undefined, ann.cookie);
+    assert.equal(recent.json.items[0].status, 'started');
+    assert.deepEqual((await call('GET', '/api/classes/recent', undefined, outsider.cookie)).json.items, []);
+    assert.deepEqual((await call('GET', '/api/classes/recent', undefined, teacher.cookie)).json.items, []);
+    await db.query('DELETE FROM assignments WHERE id = $1', [rows[0].id]);
+  });
+
   await t.test('a student starts once; the clock does not restart; hidden tests stay hidden', async () => {
     const list = await call('GET', `/api/exams?class=${klass.id}`, undefined, ann.cookie);
     assert.equal(list.json.exams.length, 1);
@@ -262,9 +309,12 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     assert.equal(auto.json.kept, true);
     assert.equal(auto.json.count, 1);
 
-    const second = await submit({ answers: { [qShout]: 'UPPER' } }, '203.0.113.7');
+    const PHONE = 'Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
+    const second = await call('POST', `/api/exams/${examId}/attempt/submit`, { answers: { [qShout]: 'UPPER' } }, ann.cookie, { 'cf-connecting-ip': '203.0.113.7', 'user-agent': PHONE });
     assert.equal(second.status, 200);
     assert.equal(second.json.count, 2);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal((await call('GET', '/api/activity', undefined, ann.cookie)).json.totals.submits, 2); // her own submits; the page's time-up call does not count
     await exams.idle();
     const results = await call('GET', `/api/exams/${examId}/results`, undefined, teacher.cookie);
     row = results.json.students.find((s) => String(s.id) === String(ann.id));
@@ -278,6 +328,8 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     assert.equal(row.pastes, 1);
     assert.equal(row.ip, '203.0.113.7'); // the IP of the submission that counts
     assert.equal(row.ipCount, 3); // 127.0.0.1 (started here), 198.51.100.9, 203.0.113.7
+    assert.equal(row.device, 'Phone · Android · Chrome'); // the device of the submission that counts
+    assert.equal(row.deviceCount, 2); // the test client (Node's fetch) and the phone
     const notStarted = results.json.students.find((s) => String(s.id) === String(bob.id));
     assert.equal(notStarted.state, 'not_started');
     assert.equal(notStarted.total, null);
@@ -287,6 +339,10 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     // Every submission is kept for the teacher.
     const d = (await call('GET', `/api/exams/${examId}/attempts/${ann.id}`, undefined, teacher.cookie)).json;
     assert.deepEqual(d.submissions.map((x) => [x.answers[qShout], x.ip, x.auto]), [['wrong', '198.51.100.9', false], ['UPPER', '203.0.113.7', false]]);
+    assert.equal(d.submissions[1].device, 'Phone · Android · Chrome');
+    assert.equal(d.student.submitDevice, 'Phone · Android · Chrome');
+    assert.equal(d.student.devices.length, 2);
+    assert.equal(d.student.devices[1].ip, '203.0.113.7');
 
     // Time up: nothing more is accepted.
     await db.query("UPDATE exam_attempts SET deadline_at = now() - interval '1 minute' WHERE user_id = $1 AND exam_id = $2", [ann.id, examId]);
@@ -395,6 +451,36 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     await db.query("UPDATE exam_attempts SET deadline_at = now() - interval '1 minute' WHERE user_id = $1 AND exam_id = $2", [ann.id, examId]);
   });
 
+  await t.test('answers are recorded as they grow, compiles are logged, and unusual activity is flagged', async () => {
+    // Bob is sitting (he was given more time above). He types a little, then 400 characters arrive at once.
+    const put = (code) => call('PUT', `/api/exams/${examId}/attempt`, { answers: { [qShout]: code } }, bob.cookie);
+    assert.equal((await put('int main(void) {')).status, 200);
+    assert.equal((await put('int main(void) { return 0; }')).status, 200); // a small change within 10 s: no new snapshot
+    assert.equal((await put(`int main(void) {\n${'    puts("x");\n'.repeat(25)}}`)).status, 200);
+    await exams.noteRun(bob.id, { entry: 'q1/main.c', ok: false });
+    await exams.noteRun(bob.id, { entry: 'notes/other.c', ok: true }); // not an exam file: ignored
+    await exams.noteRun(ann.id, { entry: 'q1/main.c', ok: true }); // her time is up: ignored
+
+    const h = await call('GET', `/api/exams/${examId}/attempts/${bob.id}/history`, undefined, teacher.cookie);
+    assert.equal(h.status, 200);
+    const mine = h.json.snapshots.filter((x) => x.questionId === qShout);
+    assert.equal(mine.length, 2);
+    assert.equal(mine[0].code, 'int main(void) {');
+    assert.match(mine[1].code, /puts/);
+    assert.equal((await call('GET', `/api/exams/${examId}/attempts/${bob.id}/history`, undefined, ann.cookie)).status, 403);
+
+    const d = (await call('GET', `/api/exams/${examId}/attempts/${bob.id}`, undefined, teacher.cookie)).json;
+    const runs = d.events.filter((e) => e.type === 'run');
+    assert.deepEqual(runs.map((e) => [e.q, e.ok]), [[qShout, false]]);
+    assert.equal(d.flags[0].level, 'high');
+    assert.equal(d.flags[0].code, 'jump');
+    assert.equal(d.flags[0].questionId, qShout);
+    const row = (await call('GET', `/api/exams/${examId}/results`, undefined, teacher.cookie)).json.students.find((s) => String(s.id) === String(bob.id));
+    assert.equal(row.flagLevel, 'high');
+    assert.ok(row.flagCount >= 1);
+    assert.match(row.flags[0].text, /appeared within/);
+  });
+
   await t.test('answers that look alike are listed for the teacher only', async () => {
     const copied = `int main(void) {\n int n, a[100]; scanf("%d", &n);\n for (int i = 0; i < n; i++) scanf("%d", &a[i]);\n for (int i = 0; i < n - 1; i++)\n  for (int j = 0; j < n - 1 - i; j++)\n   if (a[j] > a[j + 1]) { int t = a[j]; a[j] = a[j + 1]; a[j + 1] = t; }\n printf("%d\\n", a[0]);\n return 0;\n}\n`;
     const renamed = copied.replace(/\ba\[/g, 'xs[').replace(/a\[100\]/, 'xs[100]').replace(/\bn\b/g, 'count').replace(/\bt\b/g, 'tmp');
@@ -418,6 +504,60 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     assert.equal((await call('GET', `/api/exams/${examId}/similarity/${qShout}/${ann.id}/999999`, undefined, teacher.cookie)).status, 404);
     assert.equal((await call('GET', `/api/exams/${examId}/similarity`, undefined, teacher2.cookie)).status, 404);
     assert.equal((await call('GET', `/api/exams/${examId}/similarity`, undefined, ann.cookie)).status, 403);
+  });
+
+  await t.test('one exam can be given to several classes', async () => {
+    const cs102 = (await call('POST', '/api/classes', { name: 'CS102' }, teacher.cookie)).json.class;
+    const spare = (await call('POST', '/api/classes', { name: 'Spare' }, teacher.cookie)).json.class;
+    const other = (await call('POST', '/api/classes', { name: 'Not mine' }, teacher2.cookie)).json.class;
+    const cara = await signup('cara@example.com', 'student');
+    assert.equal((await call('POST', '/api/classes/join', { code: cs102.code }, cara.cookie)).status, 200);
+
+    assert.equal((await call('POST', '/api/exams', { ...draft, classId: undefined, classIds: [] }, teacher.cookie)).status, 400);
+    assert.equal((await call('POST', '/api/exams', { ...draft, classId: undefined, classIds: [klass.id, other.id] }, teacher.cookie)).status, 404);
+    const made = await call('POST', '/api/exams', { ...draft, title: 'Shared final', classId: undefined, classIds: [klass.id, cs102.id] }, teacher.cookie);
+    assert.equal(made.status, 201);
+    const id = made.json.exam.id;
+    assert.deepEqual((await call('GET', `/api/exams/${id}`, undefined, teacher.cookie)).json.exam.classIds.map(String).sort(), [String(klass.id), String(cs102.id)].sort());
+    await call('POST', `/api/exams/${id}/publish`, { published: true }, teacher.cookie);
+
+    // It shows up in both classes, for the teacher and for each class's students.
+    for (const c of [klass, cs102]) assert.ok((await call('GET', `/api/exams?class=${c.id}`, undefined, teacher.cookie)).json.exams.some((e) => e.id === String(id)));
+    const caraList = (await call('GET', `/api/exams?class=${cs102.id}`, undefined, cara.cookie)).json.exams;
+    assert.equal(caraList.length, 1);
+    assert.equal(caraList[0].className, 'CS102');
+    assert.ok(!(await call('GET', '/api/exams/mine', undefined, outsider.cookie)).json.exams.some((e) => e.id === String(id)));
+    const paper = await call('POST', `/api/exams/${id}/start`, {}, cara.cookie);
+    assert.equal(paper.status, 200);
+    assert.equal(String(paper.json.exam.classId), String(cs102.id)); // the done page links back to her own class
+
+    const results = (await call('GET', `/api/exams/${id}/results`, undefined, teacher.cookie)).json;
+    assert.equal(results.exam.classCount, 2);
+    const byName = Object.fromEntries(results.students.map((x) => [x.email, x]));
+    assert.equal(byName['cara@example.com'].className, 'CS102');
+    assert.equal(byName['cara@example.com'].state, 'in_progress');
+    assert.equal(byName['ann@example.com'].className, 'CS101');
+    assert.ok(!byName['out@example.com']);
+
+    // CS102 cannot be taken off now that Cara has started; CS101 can (nobody there started), and the exam moves home.
+    const { questions, ...settings } = draft;
+    const put = (classIds) => call('PUT', `/api/exams/${id}`, { ...settings, title: 'Shared final', classId: undefined, classIds }, teacher.cookie);
+    const blocked = await put([klass.id]);
+    assert.equal(blocked.status, 409);
+    assert.match(blocked.json.error, /CS102/);
+    assert.equal((await put([cs102.id])).status, 200);
+    assert.ok(!(await call('GET', `/api/exams?class=${klass.id}`, undefined, ann.cookie)).json.exams.some((e) => e.id === String(id)));
+    assert.equal((await call('POST', `/api/exams/${id}/start`, {}, ann.cookie)).status, 404);
+    assert.equal((await db.query('SELECT class_id FROM exams WHERE id = $1', [id])).rows[0].class_id, String(cs102.id));
+
+    // Deleting the exam's home class keeps an exam that other classes still have.
+    assert.equal((await put([spare.id, cs102.id])).status, 200);
+    await db.query('UPDATE exams SET class_id = $2 WHERE id = $1', [id, spare.id]);
+    assert.equal((await call('DELETE', `/api/classes/${spare.id}`, undefined, teacher.cookie)).status, 200);
+    const kept = await call('GET', `/api/exams/${id}`, undefined, teacher.cookie);
+    assert.equal(kept.status, 200);
+    assert.deepEqual(kept.json.exam.classIds.map(String), [String(cs102.id)]);
+    assert.equal((await call('DELETE', `/api/exams/${id}`, undefined, teacher.cookie)).status, 200);
   });
 
   await t.test('an exam that has not opened, or has closed, cannot be started', async () => {

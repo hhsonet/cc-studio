@@ -99,7 +99,7 @@
 
   function teacherRow(e) {
     const status = el('span', { className: `pill ${e.published ? 'p-edited' : 'p-none'}`, textContent: e.published ? 'Published' : 'Draft' });
-    const sat = e.attempts ? ` · ${e.submitted}/${e.attempts} submitted` : '';
+    const sat = (e.attempts ? ` · ${e.submitted}/${e.attempts} submitted` : '') + ((e.classIds || []).length > 1 ? ` · classes: ${e.className}` : '');
     return el('li', null,
       el('a', { className: 'title', href: link(e.id), textContent: e.title }),
       status,
@@ -159,6 +159,7 @@
       questions = r.json.questions.map((q) => ({ title: q.title, prompt: q.prompt, language: q.language, points: q.points, starter: q.starter, tests: q.tests.map((t) => ({ ...t })) }));
     }
     editing = { id: examId, locked: exam.attempts > 0, questions };
+    await renderClassPicker(examId ? exam.classIds.map(String) : [String(ctx.classId)]);
     $('x-form-title').textContent = examId ? 'Edit exam' : 'New exam';
     $('x-title').value = exam.title;
     $('x-instructions').value = exam.instructions;
@@ -171,6 +172,16 @@
     renderQuestions();
     screen('edit');
     window.scrollTo({ top: 0 });
+  }
+
+  /** One checkbox per class this teacher has; `chosen` are ticked. */
+  async function renderClassPicker(chosen) {
+    const r = await call('GET', '/classes');
+    const classes = r.ok ? r.json.classes : [];
+    $('x-classes').replaceChildren(...classes.map((c) => {
+      const box = el('input', { type: 'checkbox', value: String(c.id), checked: chosen.includes(String(c.id)) });
+      return el('label', { className: 'x-check' }, box, ` ${c.name}`, el('span', { className: 'meta', textContent: ` · ${plural(c.studentCount, 'student')}` }));
+    }));
   }
 
   /** A labelled text control that writes into the model as you type. */
@@ -239,12 +250,14 @@
       opensAt: fromLocalInput($('x-opens').value),
       closesAt: fromLocalInput($('x-closes').value),
       showScores: $('x-show').checked,
+      classIds: [...$('x-classes').querySelectorAll('input:checked')].map((b) => b.value),
     };
+    if (!payload.classIds.length) { msg('x-form-msg', 'Tick at least one class.', 'err'); window.scrollTo({ top: 0 }); return; }
     if (!editing.locked) payload.questions = editing.questions;
     $('x-save').disabled = true;
     const r = editing.id
       ? await call('PUT', `/exams/${editing.id}`, payload)
-      : await call('POST', '/exams', { ...payload, classId: ctx.classId });
+      : await call('POST', '/exams', payload);
     $('x-save').disabled = false;
     if (!r.ok) { msg('x-form-msg', errText(r, 'Could not save the exam.'), 'err'); window.scrollTo({ top: 0 }); return; }
     showList(editing.id ? 'Exam saved.' : 'Exam saved as a draft. Publish it when you are ready for students to start.');
@@ -275,13 +288,14 @@
     $('x-r-title').textContent = exam.title;
     const submitted = students.filter((s) => s.state === 'submitted').length;
     const running = students.filter((s) => s.state === 'in_progress').length;
-    $('x-r-sub').textContent = `${exam.className} · ${exam.durationMin} min · ${exam.totalPoints} points · ${submitted} submitted, ${running} in progress, ${students.length - submitted - running} not started. This page refreshes itself.`;
+    $('x-r-sub').textContent = `${exam.classCount > 1 ? `Classes: ${exam.className}` : exam.className} · ${exam.durationMin} min · ${exam.totalPoints} points · ${submitted} submitted, ${running} in progress, ${students.length - submitted - running} not started. This page refreshes itself.`;
     $('x-r-empty').hidden = students.length > 0;
     $('x-r-table').hidden = students.length === 0;
+    const several = exam.classCount > 1;
     $('x-r-head').replaceChildren(el('tr', null,
-      el('th', { textContent: 'Student' }), el('th', { textContent: 'Status' }),
+      el('th', { textContent: 'Student' }), several ? el('th', { textContent: 'Class' }) : null, el('th', { textContent: 'Status' }),
       ...questions.map((q) => el('th', { className: 'a-col', title: q.title, textContent: `${q.title} (${q.points})` })),
-      el('th', { textContent: `Total / ${exam.totalPoints}` }), el('th', { textContent: 'Left the page' }), el('th', { textContent: 'Paste attempts' }), el('th', { textContent: 'IP' }), el('th')));
+      el('th', { textContent: `Total / ${exam.totalPoints}` }), el('th', { textContent: 'Flags', title: 'Unusual activity worth a closer look' }), el('th', { textContent: 'Left the page' }), el('th', { textContent: 'Paste attempts' }), el('th', { textContent: 'IP' }), el('th', { textContent: 'Device' }), el('th')));
     const body = $('x-r-body');
     body.replaceChildren();
     for (const s of students) {
@@ -297,12 +311,15 @@
       body.append(el('tr', null,
         el('td', { className: 'user' }, el('span', { className: 'uname' }, who(s), s.studentId ? el('span', { className: 'sid', textContent: s.studentId }) : null),
           contact ? el('span', { className: 'ucontact', textContent: contact }) : null),
+        several ? el('td', { textContent: s.className || '—' }) : null,
         status,
         ...questions.map((q) => el('td', { textContent: pts(s.points[q.id]) })),
         el('td', { className: 'x-score', textContent: pts(s.total) }),
+        flagCell(s),
         el('td', { className: s.awayCount ? 'x-warn' : '', textContent: started ? (s.awayCount ? `${s.awayCount}× · ${duration(s.awayMs)}` : 'never') : '—' }),
         el('td', { className: s.pastes ? 'x-warn' : '', textContent: started ? String(s.pastes) : '—' }),
         ipCell(s),
+        deviceCell(s),
         el('td', null, started ? el('div', { className: 'actions-cell' },
           button('Review', 'small', () => showReview(exam.id, s.id)),
           button('+ Time', 'small', () => giveTime(exam.id, s, () => showResults(exam.id)))) : null)));
@@ -329,6 +346,24 @@
     if (!g.ok) return msg('x-r-msg', errText(g, 'Could not give more time.'), 'err');
     await then(); // redraws (and clears the message line) first
     msg('x-r-msg', `${who(s)} now has until ${new Date(g.json.deadlineAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}.`, 'ok');
+  }
+
+  const FLAG_TEXT = { high: 'Look closer', medium: 'Check', low: 'Minor' };
+  /** How unusual the sitting looked: the most serious flag's level and how many flags, with the reasons on hover. */
+  function flagCell(s) {
+    if (!s.flagCount) return el('td', { className: 'x-flag-none', textContent: s.state === 'not_started' ? '—' : 'none' });
+    const td = el('td', { title: s.flags.map((f) => `• ${f.text}`).join('\n') + (s.flagCount > s.flags.length ? `\n… and ${s.flagCount - s.flags.length} more` : '') });
+    td.append(el('span', { className: `pill x-flag x-flag-${s.flagLevel}`, textContent: `⚑ ${FLAG_TEXT[s.flagLevel]}${s.flagCount > 1 ? ` · ${s.flagCount}` : ''}` }));
+    return td;
+  }
+
+  /** Phone, tablet or computer (from the browser), flagged when the sitting was used from more than one device. */
+  function deviceCell(s) {
+    if (!s.device) return el('td', { textContent: '—' });
+    const [kind, ...rest] = s.device.split(' · ');
+    const td = el('td', { className: 'x-dev', title: s.device }, el('span', { className: `pill ${kind === 'Computer' ? '' : 'x-warn-pill'}`, textContent: kind }), ` ${rest.join(' · ')}`);
+    if (s.deviceCount > 1) td.append(el('span', { className: 'pill x-warn-pill', title: 'The sitting was opened on more than one device', textContent: `${s.deviceCount} devices` }));
+    return td;
   }
 
   $('x-r-refresh').addEventListener('click', () => showResults(resultsFor, true));
@@ -367,15 +402,33 @@
     box.append(head);
 
     const sm = d.summary;
+    const qIndex = new Map(d.questions.map((q, i) => [String(q.id), i + 1]));
+    const flagBox = el('section', { className: 'x-unusual' },
+      el('h4', { textContent: d.flags.length ? `Unusual activity (${d.flags.length})` : 'Unusual activity' }));
+    if (!d.flags.length) flagBox.append(el('p', { className: 'muted small', textContent: 'Nothing unusual was found. This does not prove the work is the student’s own; it only means none of the checks fired.' }));
+    for (const f of d.flags) {
+      flagBox.append(el('p', { className: 'x-unusual-row' },
+        el('span', { className: `pill x-flag x-flag-${f.level}`, textContent: FLAG_TEXT[f.level] }),
+        ` ${f.text}`,
+        f.at ? el('span', { className: 'meta', textContent: ` · ${new Date(f.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` }) : null));
+    }
+    if (d.flags.length) flagBox.append(el('p', { className: 'muted small', textContent: 'Flags are reasons to look closer (replay the answer below, ask the student to explain their code), not proof.' }));
+    box.append(flagBox);
+
     box.append(el('p', { className: 'x-flags' },
       el('span', { className: `pill ${sm.awayCount ? 'x-warn-pill' : ''}`, textContent: sm.awayCount ? `Left the page ${sm.awayCount}× (${duration(sm.awayMs)} in all)` : 'Never left the page' }),
       el('span', { className: `pill ${sm.pastes ? 'x-warn-pill' : ''}`, textContent: `${plural(sm.pastes, 'paste attempt')}` }),
       el('span', { className: 'pill', textContent: `${plural(sm.copies, 'copy attempt')}` }),
-      el('span', { className: `pill ${(s.ips || []).length > 1 ? 'x-warn-pill' : ''}`, textContent: (s.ips || []).length > 1 ? `${s.ips.length} different IPs` : 'One IP' })));
+      el('span', { className: `pill ${(s.ips || []).length > 1 ? 'x-warn-pill' : ''}`, textContent: (s.ips || []).length > 1 ? `${s.ips.length} different IPs` : 'One IP' }),
+      el('span', { className: `pill ${(s.devices || []).length > 1 ? 'x-warn-pill' : ''}`, textContent: (s.devices || []).length > 1 ? `${s.devices.length} different devices` : 'One device' })));
     const ipLines = [
       `Started from     ${s.startIp || '—'}`,
       `Submitted from   ${s.submitIp || (done ? '— (the server submitted it when the time ran out)' : '— (not submitted yet)')}`,
       ...(s.ips || []).map((x, i) => `${i === 0 ? 'Seen from        ' : '                 '}${x.ip.padEnd(40)} first ${fmtDateTime(x.at)}`),
+      '',
+      `Started on       ${s.startDevice || '—'}`,
+      `Submitted on     ${s.submitDevice || '—'}`,
+      ...(s.devices || []).map((x, i) => `${i === 0 ? 'Devices          ' : '                 '}${x.label.padEnd(40)} first ${fmtDateTime(x.at)}${x.ip ? ` from ${x.ip}` : ''}`),
     ];
     box.append(el('pre', { className: 'x-log x-ips', textContent: ipLines.join('\n') }));
 
@@ -402,6 +455,7 @@
         el('h4', { textContent: `Question ${i + 1}: ${q.title}` }),
         el('p', { className: 'muted small', textContent: `${q.points} points · ${g ? `${g.passed} of ${g.total} tests passed (${pts(g.points)} points from the tests)` : (done ? 'not marked yet' : 'not marked: the sitting is not submitted')}${adj && typeof adj.points === 'number' ? ' · you changed the mark' : ''}` }),
         code && code.trim() ? el('pre', { className: 'x-code', textContent: code }) : el('p', { className: 'muted', textContent: 'No code was saved for this question.' }),
+        replayBox(examId, uid, q, d),
         g && g.compile ? el('pre', { className: 'x-compile', textContent: g.compile }) : null,
         g && g.results.length ? el('div', { className: 'table-wrap' }, tests) : null,
         el('div', { className: 'x-mark' }, field(`Points (0 to ${q.points})`, points), field('Note', note, 'x-grow'))));
@@ -425,7 +479,7 @@
       const hist = el('details', null, el('summary', { textContent: `Submissions (${subs.length}): the last one counts` }));
       subs.forEach((x, i) => {
         const n = subs.length - i;
-        const item = el('details', { className: 'x-sub' }, el('summary', { textContent: `#${n}  ${fmtDateTime(x.at)}  ${x.auto ? 'submitted by the server (time up)' : `from ${x.ip || 'unknown IP'}`}${i === 0 ? '  · counts' : ''}` }));
+        const item = el('details', { className: 'x-sub' }, el('summary', { textContent: `#${n}  ${fmtDateTime(x.at)}  ${x.auto ? 'submitted by the server (time up)' : `from ${x.ip || 'unknown IP'}${x.device ? ` on ${x.device}` : ''}`}${i === 0 ? '  · counts' : ''}` }));
         for (const [j, q] of d.questions.entries()) {
           const code = x.answers && x.answers[q.id];
           item.append(el('h5', { textContent: `Question ${j + 1}: ${q.title}` }), code && code.trim() ? el('pre', { className: 'x-code', textContent: code }) : el('p', { className: 'muted small', textContent: 'No code.' }));
@@ -435,9 +489,62 @@
       box.append(hist);
     }
 
-    const log = d.events.map((e) => `${fmtDateTime(e.at)}  ${{ away: 'left the page', paste: 'tried to paste', drop: 'tried to drop text in', copy: 'tried to copy' }[e.type] || e.type}${e.ms ? ` for ${duration(e.ms)}` : ''}`);
+    const what = (e) => (e.type === 'run' ? `compiled Q${qIndex.get(String(e.q)) || '?'}${e.ok ? '' : ': did not compile'}`
+      : { away: 'left the page', paste: 'tried to paste', drop: 'tried to drop text in', copy: 'tried to copy' }[e.type] || e.type);
+    const log = d.events.map((e) => `${fmtDateTime(e.at)}  ${what(e)}${e.ms ? ` for ${duration(e.ms)}` : ''}`);
     box.append(el('details', null, el('summary', { textContent: `Everything the page reported (${log.length})` }), el('pre', { className: 'x-log', textContent: log.join('\n') || 'Nothing.' })));
     box.scrollIntoView({ block: 'start' });
+  }
+
+  // ---- Replay: how one answer was written ----
+
+  const histories = new Map(); // `${examId}:${uid}` -> Promise of the snapshots
+  function replayBox(examId, uid, q, d) {
+    const box = el('details', { className: 'x-replay' }, el('summary', { textContent: 'Replay how this answer was written' }));
+    box.addEventListener('toggle', async () => {
+      if (!box.open || box.dataset.ready) return;
+      box.dataset.ready = '1';
+      const key = `${examId}:${uid}`;
+      if (!histories.has(key)) histories.set(key, call('GET', `/exams/${examId}/attempts/${uid}/history`));
+      const r = await histories.get(key);
+      if (!r.ok) { box.append(el('p', { className: 'muted', textContent: errText(r, 'Could not load the history.') })); return; }
+      const snaps = r.json.snapshots.filter((x) => String(x.questionId) === String(q.id));
+      if (!snaps.length) { box.append(el('p', { className: 'muted small', textContent: 'No history was recorded for this answer (it was not changed, or the exam ran before replays existed).' })); return; }
+      const start = Date.parse(d.student.startedAt);
+      const runs = d.events.filter((e) => e.type === 'run' && String(e.q) === String(q.id));
+      const aways = d.events.filter((e) => e.type === 'away');
+      const slider = el('input', { type: 'range', min: 0, max: snaps.length - 1, value: snaps.length - 1, step: 1, className: 'x-slider' });
+      const info = el('p', { className: 'x-replay-info' });
+      const pre = el('pre', { className: 'x-code x-replay-code' });
+      const show = () => {
+        const i = Number(slider.value);
+        const cur = snaps[i];
+        const prevLen = i ? snaps[i - 1].code.length : (q.starter || '').length;
+        const t = Date.parse(cur.at);
+        const grow = cur.code.length - prevLen;
+        const since = i ? Math.round((t - Date.parse(snaps[i - 1].at)) / 1000) : Math.round((t - start) / 1000);
+        const compiled = runs.filter((e) => Date.parse(e.at) <= t).length;
+        const awayBefore = aways.filter((e) => Date.parse(e.at) <= t).length;
+        info.textContent = `${i + 1} of ${snaps.length} · ${new Date(t).toLocaleTimeString()} (${duration(t - start)} into the exam) · `
+          + `${grow >= 0 ? '+' : ''}${grow} characters in ${since}s · compiled ${compiled}× so far · left the page ${awayBefore}× so far`;
+        info.classList.toggle('x-warn', grow >= 250 && since <= 20);
+        pre.textContent = cur.code;
+      };
+      slider.addEventListener('input', show);
+      const play = button('▶ Play', 'small', () => {
+        if (box.timer) { clearInterval(box.timer); box.timer = null; play.textContent = '▶ Play'; return; }
+        if (Number(slider.value) >= snaps.length - 1) slider.value = 0;
+        play.textContent = '❚❚ Pause';
+        box.timer = setInterval(() => {
+          if (Number(slider.value) >= snaps.length - 1 || !box.isConnected) { clearInterval(box.timer); box.timer = null; play.textContent = '▶ Play'; return; }
+          slider.value = Number(slider.value) + 1;
+          show();
+        }, 400);
+      });
+      box.append(el('div', { className: 'x-replay-bar' }, play, slider), info, pre);
+      show();
+    });
+    return box;
   }
 
   // ---- Answers that look alike ----

@@ -30,11 +30,12 @@
     ['github', 'GitHub settings', 'github', '/admin#github'],
   ];
   const USER_NAV = [
+    ['home', 'Home', 'home', '/home'],
     ['editor', 'Editor', 'code', '/'],
     ['classes', 'Classes', 'list', '/classes'],
     ['profile', 'Profile', 'user', '/profile'],
   ];
-  const PAGE_TITLES = { classes: 'Classes', profile: 'Profile' };
+  const PAGE_TITLES = { home: 'Home', classes: 'Classes', profile: 'Profile' };
   const ROLE_NAMES = { student: 'Student', teacher: 'Teacher', superadmin: 'Super admin' };
 
   function svg(name, cls) {
@@ -159,6 +160,7 @@
         make('div', { className: 'menu-head' },
           avatarEl('avatar big', user),
           make('span', { className: 'who' }, make('span', { className: 'name', textContent: label(user) }), make('span', { className: 'sub', textContent: user.email || ROLE_NAMES[user.role] || '' }))),
+        item('/home', 'home', 'Home'),
         item('/profile', 'user', 'View profile'),
         item('/', 'code', 'Open editor'));
     } else {

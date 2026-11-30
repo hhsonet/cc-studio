@@ -43,6 +43,10 @@
           <button id="tab-exams" class="tab" type="button" role="tab" data-tab="exams" aria-selected="false">Exams</button>
           <button id="tab-progress" class="tab" type="button" role="tab" data-tab="progress" aria-selected="false">Progress</button>
         </div>
+        <div class="search-row" role="search">
+          <input id="d-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search students, assignments and exams" aria-label="Search this class">
+          <span id="d-search-n" class="muted small" role="status"></span>
+        </div>
       </section>
 
       <section class="card" data-pane="overview">
@@ -112,6 +116,11 @@
             </label>
             <label class="x-check x-wide"><input id="x-show" type="checkbox"> Show students their score after they submit</label>
           </div>
+          <fieldset class="x-classes">
+            <legend>Give this exam to</legend>
+            <div id="x-classes"></div>
+            <p class="muted small">Students of every class you tick can sit it. Each of them sits it once, and the results show all of them together, with their class.</p>
+          </fieldset>
           <p class="muted small">Students get the time limit from the moment they start, but never past the closing time. The server keeps the clock and submits for them when it runs out. While sitting, the editor shows only the exam's files, with GitHub off; leaving the page and paste attempts are logged for you.</p>
           <p id="x-locked" class="msg err" hidden>Students have already started this exam, so its questions are locked. You can still change the settings above.</p>
           <h3>Questions</h3>

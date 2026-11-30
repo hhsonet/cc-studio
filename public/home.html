@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Home · cc-studio</title>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="profile.css">
+  <link rel="stylesheet" href="shell.css">
+  <link rel="stylesheet" href="heatmap.css">
+  <link rel="stylesheet" href="classes.css">
+  <link rel="stylesheet" href="home.css">
+</head>
+<body data-nav="home">
+  <main id="page" class="page">
+    <p id="loading" class="muted">Loading…</p>
+
+    <section id="signed-out" class="card" hidden>
+      <h1>You're not logged in</h1>
+      <p class="muted">Log in from the editor to see your classes, exams and assignments here.</p>
+      <a class="btn primary" href="/">Go to the editor</a>
+    </section>
+
+    <div id="home" class="home" hidden>
+      <section class="card hello">
+        <div class="grow">
+          <h1 id="h-hello"></h1>
+          <p id="h-date" class="muted"></p>
+        </div>
+        <a class="btn primary" href="/">Open the editor</a>
+        <a id="h-classes-btn" class="btn" href="/classes"></a>
+      </section>
+
+      <section id="activity-card" class="card activity-card" hidden>
+        <div data-heatmap></div>
+      </section>
+
+      <section id="h-exams-card" class="card">
+        <h2>Exams</h2>
+        <p id="h-exams-empty" class="muted" hidden></p>
+        <div id="h-exams"></div>
+      </section>
+
+      <section id="h-work-card" class="card" hidden>
+        <h2>New in your classes</h2>
+        <p id="h-work-empty" class="muted" hidden>Nothing from your teachers yet.</p>
+        <p id="h-work-msg" class="msg" role="status" hidden></p>
+        <ul id="h-work" class="list"></ul>
+      </section>
+
+      <section id="h-classes-card" class="card">
+        <h2 id="h-classes-title">My classes</h2>
+        <p id="h-classes-empty" class="muted" hidden></p>
+        <ul id="h-classes" class="list"></ul>
+      </section>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="avatar.js"></script>
+  <script src="shell.js"></script>
+  <script src="heatmap.js"></script>
+  <script src="home.js"></script>
+</body>
+</html>

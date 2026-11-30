@@ -82,6 +82,7 @@
 
   let isTeacher = false;
   async function showClass(id, tab, examId) {
+    if (id !== current) $('d-search').value = '';
     current = id;
     $('list').hidden = true;
     $('detail').hidden = false;
@@ -115,6 +116,7 @@
     for (const p of document.querySelectorAll('#detail [data-pane]')) p.classList.toggle('pane-off', p.dataset.pane !== name);
     if (name === 'progress') loadProgress(false);
     if (name === 'exams') window.CCExams.open(current, isTeacher, examId); else window.CCExams.close();
+    searchSoon();
   }
   for (const b of document.querySelectorAll('#d-tabs .tab')) {
     b.addEventListener('click', () => { window.location.hash = b.dataset.tab === 'overview' ? `#class=${current}` : `#class=${current}&tab=${b.dataset.tab}`; });
@@ -313,6 +315,49 @@
     if (!window.confirm('Leave this class? Your own files stay as they are.')) return;
     const r = await call('DELETE', `/classes/${current}/membership`);
     if (r.ok) window.location.hash = ''; else msg('d-msg', errText(r, 'Could not leave.'), 'err');
+  });
+
+  // ---- Search: filters the rows of whatever this class shows (roster, progress, assignments, exams, exam results) ----
+  // Matching is on what the row shows (name, student ID, email, GitHub repo, title), not on its buttons.
+  // Every word typed must appear; case does not matter. Rows are re-filtered whenever a table is redrawn.
+  const SEARCHED = '#r-body > tr, #p-body > tr, #x-r-body > tr, #a-list > li, #x-list > li';
+  const STUDENT_ROWS = new Set(['r-body', 'p-body', 'x-r-body']);
+  function rowText(node) {
+    const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, {
+      acceptNode: (t) => (t.parentElement.closest('button, .btn') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    let text = '';
+    while (walk.nextNode()) text += ` ${walk.currentNode.nodeValue}`;
+    return text.toLowerCase();
+  }
+  function applySearch() {
+    const words = $('d-search').value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    let total = 0;
+    let kind = 'items';
+    for (const row of document.querySelectorAll(SEARCHED)) {
+      const ok = !words.length || words.every((w) => rowText(row).includes(w));
+      row.hidden = !ok;
+      if (row.parentElement.closest('.pane-off, [hidden]')) continue; // count only what the open tab shows
+      total += 1;
+      if (ok) shown += 1;
+      if (STUDENT_ROWS.has(row.parentElement.id)) kind = 'students';
+    }
+    const note = words.length ? `${shown} of ${total} ${kind}` : '';
+    // Only write when it changes: the observer below would otherwise see this text change and run again, forever.
+    if ($('d-search-n').textContent !== note) $('d-search-n').textContent = note;
+  }
+  let searchFrame = 0;
+  const searchSoon = () => { cancelAnimationFrame(searchFrame); searchFrame = requestAnimationFrame(applySearch); };
+  $('d-search').addEventListener('input', searchSoon);
+  $('d-search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; applySearch(); } });
+  // Tables are redrawn on load, refresh and every 15 s on exam results: filter the new rows too.
+  new MutationObserver(searchSoon).observe($('detail'), { childList: true, subtree: true });
+  // "/" jumps to the search box, as on many sites (not while typing somewhere else).
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '/' || $('detail').hidden || e.target.closest('input, textarea, select, [contenteditable]')) return;
+    e.preventDefault();
+    $('d-search').focus();
   });
 
   // ---- Routing by hash: "" is the list, "#class=ID" is one class, "&tab=progress" or "&tab=exams" a tab of it, "&exam=ID" an exam's results ----
