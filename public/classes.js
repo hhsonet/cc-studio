@@ -104,18 +104,17 @@
     renderAssignments(c);
     if (teacher) { renderRoster(c); loadFolders(); }
     $('d-tabs').hidden = false;
-    $('tab-progress').hidden = !teacher; // students get Overview and Exams
-    setTab(tab === 'exams' || tab === 'marks' || (teacher && tab === 'progress') ? tab : 'overview', examId);
+    $('tab-progress').hidden = !teacher; // students get Overview and Marks
+    setTab(tab === 'marks' || (teacher && tab === 'progress') ? tab : 'overview', examId);
   }
 
-  // ---- Tabs on a class: Overview (assignments, roster), Exams, and for the teacher Progress ----
+  // ---- Tabs on a class: Overview (assignments, roster), Marks, and for the teacher Progress ----
   let tab = 'overview';
   function setTab(name, examId) {
     tab = name;
     for (const b of document.querySelectorAll('#d-tabs .tab')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
     for (const p of document.querySelectorAll('#detail [data-pane]')) p.classList.toggle('pane-off', p.dataset.pane !== name);
     if (name === 'progress') loadProgress(false);
-    if (name === 'exams') window.CCExams.open(current, isTeacher, examId); else window.CCExams.close();
     if (name === 'marks') window.CCMarks.open(current, isTeacher);
     searchSoon();
   }
@@ -359,11 +358,11 @@
     if (r.ok) window.location.hash = ''; else msg('d-msg', errText(r, 'Could not leave.'), 'err');
   });
 
-  // ---- Search: filters the rows of whatever this class shows (roster, progress, assignments, exams, exam results) ----
+  // ---- Search: filters the rows of whatever this class shows (roster, progress, assignments, marks) ----
   // Matching is on what the row shows (name, student ID, email, GitHub repo, title), not on its buttons.
   // Every word typed must appear; case does not matter. Rows are re-filtered whenever a table is redrawn.
-  const SEARCHED = '#r-body > tr, #p-body > tr, #x-r-body > tr, #m-body > tr, #a-list > li, #x-list > li, #m-mine > li';
-  const STUDENT_ROWS = new Set(['r-body', 'p-body', 'x-r-body', 'm-body']);
+  const SEARCHED = '#r-body > tr, #p-body > tr, #m-body > tr, #a-list > li, #m-mine > li';
+  const STUDENT_ROWS = new Set(['r-body', 'p-body', 'm-body']);
   function rowText(node) {
     if (node.dataset.search) return node.dataset.search; // rows whose text is in inputs (Marks) say what to match
     const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, {
@@ -403,10 +402,11 @@
     $('d-search').focus();
   });
 
-  // ---- Routing by hash: "" is the list, "#class=ID" is one class, "&tab=progress" or "&tab=exams" a tab of it, "&exam=ID" an exam's results ----
+  // ---- Routing by hash: "" is the list, "#class=ID" is one class, "&tab=progress" or "&tab=marks" a tab of it ----
   function route() {
     const m = /^#class=(\d+)(?:&tab=(progress|exams|marks))?(?:&exam=(\d+))?$/.exec(window.location.hash);
     if (!m) return showList();
+    if (m[2] === 'exams') { window.location.replace(m[3] ? `/exams#exam=${m[3]}` : '/exams'); return; } // old links: exams moved out of classes
     if (m[1] === current && !$('detail').hidden && !$('d-tabs').hidden) return setTab(m[2] === 'progress' && !isTeacher ? 'overview' : (m[2] || 'overview'), m[3]); // same class: just switch tab
     tab = m[2] || 'overview';
     return showClass(m[1], tab, m[3]);

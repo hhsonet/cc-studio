@@ -17,6 +17,7 @@
     panel: '<g fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></g>',
     menu: '<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
     list: '<path d="M3 4.5h.5M6 4.5h7M3 8h.5M6 8h7M3 11.5h.5M6 11.5h7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+    exam: '<g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2.5h6.2l2.8 2.8v8.2h-9z"/><path d="M9.5 2.5v3h3M5.5 8.5h5M5.5 11h3"/></g>',
     pulse: '<path d="M1.5 8h3l1.5-4 3 8 1.5-4h4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
     logout: '<path d="M6 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1H6M10 5l3 3-3 3M13 8H6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
   };
@@ -33,9 +34,10 @@
     ['home', 'Home', 'home', '/home'],
     ['editor', 'Editor', 'code', '/'],
     ['classes', 'Classes', 'list', '/classes'],
+    ['exams', 'Exams', 'exam', '/exams'],
     ['profile', 'Profile', 'user', '/profile'],
   ];
-  const PAGE_TITLES = { home: 'Home', classes: 'Classes', profile: 'Profile' };
+  const PAGE_TITLES = { home: 'Home', classes: 'Classes', exams: 'Exams', profile: 'Profile' };
   const ROLE_NAMES = { student: 'Student', teacher: 'Teacher', superadmin: 'Super admin' };
 
   function svg(name, cls) {
@@ -117,9 +119,9 @@
   document.addEventListener('click', () => toggleMenu(false));
 
   // ---- What the shell shows for this person ----
-  const initials = (u) => (u.username || u.email || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
+  const initials = (u) => (u.username || u.email || u.fullName || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
   const avatarEl = (cls, u) => { const s = make('span', { className: cls }); window.CCAvatar.set(s, u, initials(u)); return s; };
-  const label = (u) => u.username || u.email;
+  const label = (u) => u.username || u.email || u.fullName || 'Guest';
 
   function setActive(key) {
     for (const a of refs.nav.querySelectorAll('.nav-item')) a.classList.toggle('on', a.dataset.key === key);
@@ -146,9 +148,6 @@
       refs.nav.append(groupLabel('Workspace'));
     }
     refs.nav.append(...USER_NAV.map(navItem));
-    if (user && user.role === 'teacher') {
-      // nothing extra yet: teachers create classes on the Classes page
-    }
     setActive(current && current !== 'admin' ? current : '');
   }
 

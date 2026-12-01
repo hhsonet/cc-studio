@@ -377,6 +377,13 @@ body.resizing .sidebar, body.resizing .panel { transition: none; }
 #exam-submit { padding: 6px 14px; }
 @media (max-width: 700px) { .exam-name, .exam-save, .exam-sub { display: none; } }
 
+.paper-dialog { width: min(96vw, 1100px); height: min(92vh, 900px); padding: 0; border: 1px solid var(--bd2); border-radius: 10px; background: var(--bg2); color: var(--fg); }
+.paper-dialog[open] { display: flex; flex-direction: column; }
+.paper-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.paper-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--bd); font: 13px var(--sans); }
+.paper-tab { color: var(--ac2); font-size: 12px; }
+.paper-frame { flex: 1; width: 100%; border: 0; background: #fff; }
+#exam-paper { padding: 6px 12px; }
 .pane.exam { padding: 10px 14px 24px; font: 13px/1.5 var(--sans); }
 .pane.exam h3 { margin: 12px 0 2px; font-size: 15px; }
 .pane.exam h4 { margin: 14px 0 6px; font-size: 12px; color: var(--mu); text-transform: uppercase; letter-spacing: 0.06em; }

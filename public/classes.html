@@ -42,12 +42,11 @@
         <p id="d-msg" class="msg" role="status" hidden></p>
         <div id="d-tabs" class="tabs" role="tablist" hidden>
           <button id="tab-overview" class="tab" type="button" role="tab" data-tab="overview" aria-selected="true">Overview</button>
-          <button id="tab-exams" class="tab" type="button" role="tab" data-tab="exams" aria-selected="false">Exams</button>
           <button id="tab-marks" class="tab" type="button" role="tab" data-tab="marks" aria-selected="false">Marks</button>
           <button id="tab-progress" class="tab" type="button" role="tab" data-tab="progress" aria-selected="false">Progress</button>
         </div>
         <div class="search-row" role="search">
-          <input id="d-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search students, assignments, exams and marks" aria-label="Search this class">
+          <input id="d-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search students, assignments and marks" aria-label="Search this class">
           <span id="d-search-n" class="muted small" role="status"></span>
         </div>
       </section>
@@ -83,80 +82,6 @@
         <div class="act-head"><h2 id="act-title">Activity</h2><button id="act-close" class="btn small" type="button">Close</button></div>
         <div id="act-body"></div>
       </dialog>
-
-      <!-- Exams: the list (students sit from here), the exam editor and the results (teachers). public/exams.js fills these in. -->
-      <section id="x-list-card" class="card" data-pane="exams">
-        <div class="row">
-          <div class="grow">
-            <h2>Exams</h2>
-            <p id="x-sub" class="muted small"></p>
-          </div>
-          <button id="x-new" class="btn primary" type="button" hidden>New exam</button>
-        </div>
-        <p id="x-msg" class="msg" role="status" hidden></p>
-        <p id="x-empty" class="muted" hidden></p>
-        <ul id="x-list" class="list"></ul>
-      </section>
-
-      <section id="x-edit-card" class="card" data-pane="exams" hidden>
-        <form id="x-form" novalidate>
-          <div class="row">
-            <h2 id="x-form-title" class="grow">New exam</h2>
-            <button id="x-cancel" class="btn" type="button">Cancel</button>
-            <button id="x-save" class="btn primary" type="submit">Save exam</button>
-          </div>
-          <p id="x-form-msg" class="msg" role="status" hidden></p>
-          <div class="x-grid">
-            <label class="x-wide">Title
-              <input id="x-title" type="text" maxlength="100" autocomplete="off" placeholder="Midterm: loops and arrays">
-            </label>
-            <label>Time limit (minutes)
-              <input id="x-duration" type="number" min="1" max="600" step="1" value="60">
-            </label>
-            <label>Opens (optional)
-              <input id="x-opens" type="datetime-local">
-            </label>
-            <label>Closes (optional)
-              <input id="x-closes" type="datetime-local">
-            </label>
-            <label class="x-wide">Instructions for students
-              <textarea id="x-instructions" rows="3" maxlength="5000" placeholder="What is allowed, how marks are given, what to submit."></textarea>
-            </label>
-            <label class="x-check x-wide"><input id="x-show" type="checkbox"> Show students their score after they submit</label>
-          </div>
-          <fieldset class="x-classes">
-            <legend>Give this exam to</legend>
-            <div id="x-classes"></div>
-            <p class="muted small">Students of every class you tick can sit it. Each of them sits it once, and the results show all of them together, with their class.</p>
-          </fieldset>
-          <p class="muted small">Students get the time limit from the moment they start, but never past the closing time. The server keeps the clock and submits for them when it runs out. While sitting, the editor shows only the exam's files, with GitHub off; leaving the page and paste attempts are logged for you.</p>
-          <p id="x-locked" class="msg err" hidden>Students have already started this exam, so its questions are locked. You can still change the settings above.</p>
-          <h3>Questions</h3>
-          <div id="x-questions" class="x-questions"></div>
-          <button id="x-add-q" class="btn" type="button">Add a question</button>
-        </form>
-      </section>
-
-      <section id="x-results-card" class="card" data-pane="exams" hidden>
-        <div class="row">
-          <div class="grow">
-            <a id="x-back" class="back" href="#">← All exams</a>
-            <h2 id="x-r-title"></h2>
-            <p id="x-r-sub" class="muted small"></p>
-          </div>
-          <button id="x-r-sim" class="btn" type="button" title="Find answers that look alike, even with names and spacing changed">Check similarity</button>
-          <button id="x-r-refresh" class="btn" type="button">Refresh</button>
-        </div>
-        <p id="x-r-msg" class="msg" role="status" hidden></p>
-        <div class="table-wrap">
-          <table id="x-r-table" class="progress" hidden>
-            <thead id="x-r-head"></thead>
-            <tbody id="x-r-body"></tbody>
-          </table>
-        </div>
-        <p id="x-r-empty" class="muted" hidden>No students in this class yet.</p>
-        <div id="x-review" hidden></div>
-      </section>
 
       <!-- Marks: the gradebook. Teachers add columns and type marks or import an exam; students see published columns. public/marks.js -->
       <section id="marks-card" class="card" data-pane="marks">
@@ -250,9 +175,9 @@
   <script src="theme.js"></script>
   <script src="avatar.js"></script>
   <script src="shell.js"></script>
+  <script src="examentry.js"></script>
   <script src="examchip.js"></script>
   <script src="heatmap.js"></script>
-  <script src="exams.js"></script>
   <script src="marks.js"></script>
   <script src="classes.js"></script>
 </body>

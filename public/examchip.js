@@ -2,7 +2,8 @@
 
 // A chip in the top bar for students: the exam they are sitting right now (with the time left), one they can start,
 // or one that opens within the hour. It is added to whatever page has a .topbar (the shell pages and the editor) and
-// stays out of the way on the exam screen itself. Teachers and signed-out visitors get nothing.
+// stays out of the way on the exam screen itself. Teachers get nothing. A published exam is shown to everyone, signed in
+// or not: with a 4-digit code the chip says whether entry is open (a guest types the code too: public/examentry.js).
 (function () {
   const bar = document.querySelector('.topbar');
   if (!bar || /(?:^|[?&])exam=/.test(window.location.search)) return;
@@ -26,6 +27,7 @@
 
   function startExam(e, ev) {
     if (ev) ev.preventDefault();
+    if (e.requireCode || e.state === 'entry') { if (window.CCExamEntry) window.CCExamEntry.open({ title: e.title }); return; }
     if (!window.confirm(`Start "${e.title}"?\n\nYou have ${e.durationMin} minutes from now and the clock does not stop if you leave. `
       + 'The editor will show only the exam, with GitHub switched off. Leaving the page and pasting are recorded for your teacher.')) return;
     window.location.href = `/?exam=${e.id}`;
@@ -41,6 +43,12 @@
       const left = Date.parse(e.deadlineAt) - now;
       if (left <= -15000) { load(); return; } // time is up: the server submits it, so look again
       text = `${e.title}: ${clock(left)} left`; tone = 'live'; action = 'Continue'; href = `/?exam=${e.id}`;
+    } else if (e.state === 'entry' || (e.state === 'open' && e.requireCode)) {
+      text = `${e.title}: entry is open`; tone = 'open'; action = 'Enter code';
+    } else if (e.state === 'published') {
+      text = `${e.title} is published: entry opens when your teacher says`; tone = 'soon'; action = null;
+    } else if (e.state === 'login') {
+      text = `${e.title} is open: log in to start`; tone = 'open'; action = 'Log in'; href = '/';
     } else if (e.state === 'open') {
       const closes = e.closesAt ? Date.parse(e.closesAt) - now : null;
       text = `${e.title} is open${closes !== null ? `, closes in ${inWords(closes)}` : ''}`; tone = 'open'; action = 'Start';
@@ -50,8 +58,8 @@
       text = `${e.title} starts in ${inWords(wait)}`; action = 'Details';
     }
     const more = exams.length > 1 ? ` (+${exams.length - 1} more)` : '';
-    const link = el('a', { className: 'ec-go', href, textContent: action });
-    if (e.state === 'open') link.addEventListener('click', (ev) => startExam(e, ev));
+    const link = action ? el('a', { className: 'ec-go', href, textContent: action }) : null;
+    if (link && (e.state === 'open' || e.state === 'entry')) link.addEventListener('click', (ev) => startExam(e, ev));
     const next = el('div', { className: `exam-chip ec-${tone}`, role: 'status', title: `${e.title} · ${e.className}` },
       el('span', { className: 'ec-dot', 'aria-hidden': 'true' }), el('span', { className: 'ec-text', textContent: text + more }), link);
     if (chip) chip.replaceWith(next); else (bar.querySelector('.grow') || bar.firstChild).after(next);
@@ -64,16 +72,39 @@
     window.dispatchEvent(new CustomEvent('exam:sitting', { detail: sitting }));
   }
 
+  /** The published exams anyone may see (no class, no code in the answer). */
+  async function publishedExams() {
+    try {
+      const r = await fetch('/api/exams/open', { credentials: 'same-origin' });
+      return r.ok ? await r.json() : { exams: [] };
+    } catch { return { exams: [] }; }
+  }
+
   async function load() {
     let r = null;
     try { r = await fetch('/api/exams/next', { credentials: 'same-origin' }); } catch { r = null; }
-    if (r && r.status === 401) { clearInterval(poll); exams = []; paint(); tell(null); return; } // not signed in: nothing to show or ask again
-    if (!r || !r.ok) { exams = []; paint(); return; }
-    const body = await r.json();
-    offset = Date.parse(body.serverNow) - Date.now();
-    exams = body.exams || [];
+    const pub = await publishedExams();
+    const signedOut = Boolean(r && r.status === 401);
+    let body = { exams: [], sitting: null };
+    if (r && r.ok) {
+      body = await r.json();
+      offset = Date.parse(body.serverNow) - Date.now();
+    }
+    const mine = body.exams || [];
+    // Published and not already in my list (a guest, or a student of another class). A teacher gets nothing.
+    const teacher = Boolean(r && r.ok && body.role && body.role !== 'student');
+    if (!offset && pub.serverNow) offset = Date.parse(pub.serverNow) - Date.now();
+    const extra = teacher ? [] : (pub.exams || []).filter((x) => !mine.some((m) => String(m.id) === String(x.id))).map((x) => {
+      const base = { id: x.id, title: x.title, className: '', requireCode: x.requireCode, opensAt: x.opensAt, closesAt: x.closesAt };
+      const wait = x.opensAt ? Date.parse(x.opensAt) - (Date.now() + offset) : 0;
+      if (wait > 0) return { ...base, state: 'upcoming' };
+      if (x.requireCode) return { ...base, state: x.entryOpen ? 'entry' : 'published' };
+      return signedOut ? { ...base, state: 'login' } : null; // a class exam: its students already have it in their own list
+    }).filter(Boolean);
+    const rank = { in_progress: 0, entry: 1, open: 1, login: 1, upcoming: 2, published: 2 };
+    exams = [...mine, ...extra].sort((a, b) => (rank[a.state] ?? 3) - (rank[b.state] ?? 3)).slice(0, 3);
     paint();
-    tell(body.sitting || null);
+    tell(signedOut ? null : (body.sitting || null));
   }
 
   load();

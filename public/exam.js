@@ -92,11 +92,35 @@
 
   function showChrome() {
     const { exam } = S.paper;
-    $('exam-name').textContent = exam.title;
+    $('exam-name').textContent = S.paper.set ? `${exam.title} · Set ${S.paper.set}` : exam.title;
+    if (S.paper.hasPdf) {
+      $('exam-paper').hidden = false;
+      $('exam-paper').addEventListener('click', openPaper);
+    }
     $('exam-bar').hidden = false;
     $('tab-exam').hidden = false;
     $('pane-exam').hidden = false;
     $('exam-submit').addEventListener('click', () => confirmSubmit());
+  }
+
+  // ---- The printed paper (an optional PDF the teacher attached to this set) ----
+
+  /** Show it over the page in a frame. Looking at it is not "time away": the page loses focus to the frame while it is open. */
+  function openPaper() {
+    if (S.over) return;
+    let d = $('exam-paper-dialog');
+    if (!d) {
+      const frame = el('iframe', { className: 'paper-frame', title: 'The exam paper', src: `/api/exams/${S.id}/paper.pdf#toolbar=0` });
+      const close = el('button', { type: 'button', className: 'primary', textContent: 'Back to the exam' });
+      const tab = el('a', { href: `/api/exams/${S.id}/paper.pdf`, target: '_blank', rel: 'noopener', className: 'paper-tab', textContent: 'Open in a new tab', title: 'If the paper does not show here' });
+      d = el('dialog', { id: 'exam-paper-dialog', className: 'paper-dialog' }, el('div', { className: 'paper-head' }, el('strong', { textContent: 'Exam paper' }), el('span', { className: 'grow' }), tab, close), frame);
+      document.body.append(d);
+      close.addEventListener('click', () => d.close());
+      d.addEventListener('close', () => { S.quiet = false; S.awayAt = 0; });
+    }
+    S.quiet = true;
+    S.awayAt = 0;
+    if (!d.open) d.showModal();
   }
 
   // ---- The clock ----
@@ -276,7 +300,7 @@
       signedOut
         ? 'This sign-in ended, for example because you signed in on too many other devices. What you wrote before is saved. Sign in again and open the exam to carry on; the clock has not stopped.'
         : 'An exam can be open on one device at a time, and you opened this one somewhere else. What you wrote before is saved there. If that was not you, tell your teacher.',
-      'err', S.paper.exam.classId);
+      'err');
   }
 
   function finishSitting(text) {
@@ -284,16 +308,16 @@
     clearInterval(S.clockTimer);
     clearInterval(S.retryTimer);
     clearTimeout(S.saveTimer);
-    over('Exam finished', `${text} Your teacher will mark it.`, 'ok', S.paper.exam.classId);
+    over('Exam finished', `${text} Your teacher will mark it.`, 'ok');
   }
 
   /** A full-page message. The editor behind it is switched off. */
-  function over(title, text, kind, classId) {
+  function over(title, text, kind) {
     document.querySelector('.app').inert = true;
     $('exam-done-title').textContent = title;
     $('exam-done-text').textContent = text;
     $('exam-done-title').className = kind || '';
-    $('exam-done-link').href = classId ? `/classes#class=${classId}&tab=exams` : '/classes';
+    $('exam-done-link').href = '/exams';
     $('exam-done').hidden = false;
     $('exam-done-link').focus();
   }

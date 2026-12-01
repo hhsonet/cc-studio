@@ -59,6 +59,7 @@
   // ---- Student ----
 
   function startExam(e) {
+    if (e.requireCode) { if (window.CCExamEntry) window.CCExamEntry.open({ title: e.title }); return; }
     if (!window.confirm(`Start "${e.title}"?\n\nYou have ${e.durationMin} minutes from now and the clock does not stop if you leave. `
       + 'The editor will show only the exam, with GitHub switched off. Leaving the page and pasting are recorded for your teacher.')) return;
     window.location.href = `/?exam=${e.id}`;
@@ -66,7 +67,7 @@
 
   function studentExams(exams) {
     const now = exams.filter((e) => e.state === 'in_progress' || e.state === 'open' || (e.state === 'submitted' && e.open));
-    const soon = exams.filter((e) => e.state === 'upcoming').sort((a, b) => Date.parse(a.opensAt) - Date.parse(b.opensAt));
+    const soon = exams.filter((e) => e.state === 'upcoming' || e.state === 'waiting').sort((a, b) => (Date.parse(a.opensAt) || 0) - (Date.parse(b.opensAt) || 0));
     const done = exams.filter((e) => (e.state === 'submitted' && !e.open) || e.state === 'closed').slice(0, 5);
     const box = $('h-exams');
     box.replaceChildren();
@@ -82,13 +83,13 @@
         li.append(pill(e.submissionCount > 1 ? `Submitted ${e.submissionCount}×` : 'Submitted', 'p-edited'), countdown(e.deadlineAt),
           link('Continue', 'small', `/?exam=${e.id}`));
       } else {
-        li.append(pill(`${e.durationMin} min`), button('Start', 'primary small', () => startExam(e)));
+        li.append(pill(`${e.durationMin} min`), button(e.requireCode ? 'Enter code' : 'Start', 'primary small', () => startExam(e)));
       }
       li.append(el('span', { className: 'sub', textContent: `${e.className} · ${plural(e.questionCount, 'question')} · ${e.totalPoints} points${e.state === 'open' && e.closesAt ? ` · closes ${when(e.closesAt)}` : ''}` }));
       return li;
     });
     group('Coming up', soon, (e) => el('li', null,
-      el('span', { className: 'title', textContent: e.title }), pill(`Opens ${when(e.opensAt)}`),
+      el('span', { className: 'title', textContent: e.title }), pill(e.state === 'waiting' ? 'Waiting for your teacher to open entry' : `Opens ${when(e.opensAt)}`),
       el('span', { className: 'sub', textContent: `${e.className} · ${e.durationMin} min · ${plural(e.questionCount, 'question')}` })));
     group('Finished', done, (e) => el('li', null,
       el('span', { className: 'title', textContent: e.title }),
@@ -141,7 +142,7 @@
     const rest = exams.filter((e) => !live.includes(e)).slice(0, 8);
     const box = $('h-exams');
     box.replaceChildren();
-    const results = (e) => link('Results', 'small', `/classes#class=${e.classId}&tab=exams&exam=${e.id}`);
+    const results = (e) => link('Results', 'small', `/exams#exam=${e.id}`);
     if (live.length) {
       box.append(el('div', { className: 'h-group', textContent: 'Running now' }), el('ul', { className: 'list' }, ...live.map((e) => el('li', null,
         el('span', { className: 'title', textContent: e.title }), pill(`${e.sitting} sitting`, 'p-live'), pill(`${e.submitted} submitted`), results(e),
@@ -156,7 +157,7 @@
         el('span', { className: 'sub', textContent: `${e.className} · ${e.durationMin} min · ${plural(e.questionCount, 'question')}${e.opensAt ? ` · opens ${when(e.opensAt)}` : ''}` })))));
     }
     $('h-exams-empty').hidden = box.childElementCount > 0;
-    $('h-exams-empty').textContent = 'No exams yet. Create one from a class’s Exams tab.';
+    $('h-exams-empty').textContent = 'No exams yet. Create one on the Exams page.';
   }
 
   // ---- Both ----

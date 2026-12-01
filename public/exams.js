@@ -1,10 +1,10 @@
 'use strict';
 
-// Exams on the class page (the Exams tab in classes.html). Three screens in the same tab:
+// The Exams page (exams.html). Exams belong to their teacher, not to a class. Three screens on the page:
 //   the list    teachers: all exams, with Edit / Publish / Delete; students: the published ones, with Start / Continue
 //   the editor  teachers: title, time limit, window, questions with test cases
 //   the results teachers: one row per student, then one student's code, test results and marks
-// classes.js calls CCExams.open(classId, isTeacher, examId) when the tab is shown and CCExams.close() when it is left.
+// The address says which: /exams is the list, /exams#exam=ID is that exam's results.
 (function () {
   const $ = (id) => document.getElementById(id);
 
@@ -56,10 +56,11 @@
     cpp: '#include <iostream>\n\nint main() {\n    \n    return 0;\n}\n',
   };
 
-  let ctx = null; // { classId, teacher }
+  let ctx = { teacher: false };
   let poll = null;
+  let codes = {}; // exam id → its sets with codes, for exams whose entry is open
   const stopPoll = () => { clearInterval(poll); poll = null; };
-  const link = (examId) => `#class=${ctx.classId}&tab=exams${examId ? `&exam=${examId}` : ''}`;
+  const link = (examId) => (examId ? `#exam=${examId}` : '#');
 
   function screen(name) {
     $('x-list-card').hidden = name !== 'list';
@@ -85,13 +86,18 @@
     msg('x-msg', note || '', note ? 'ok' : '');
     $('x-new').hidden = !ctx.teacher;
     $('x-sub').textContent = ctx.teacher
-      ? 'Coding exams for this class: students write C or C++ and the server marks it with your test cases.'
-      : 'Exams your teacher has set for this class.';
-    const r = await call('GET', `/exams?class=${ctx.classId}`);
+      ? 'Your coding exams: students write C or C++ and the server marks it with your test cases. An exam can go to some classes, or to nobody in particular (anyone with the exam code).'
+      : 'Exams you can sit.';
+    const r = await call('GET', '/exams/mine');
     if (!r.ok) return msg('x-msg', errText(r, 'Could not load the exams.'), 'err');
     const { exams } = r.json;
+    codes = {};
+    if (ctx.teacher && exams.some((e) => e.requireCode)) {
+      const c = await call('GET', '/exams/codes');
+      if (c.ok) for (const x of c.json.exams) codes[x.id] = x.sets;
+    }
     $('x-empty').hidden = exams.length > 0;
-    $('x-empty').textContent = ctx.teacher ? 'No exams yet. Click “New exam”.' : 'Your teacher has not published an exam yet.';
+    $('x-empty').textContent = ctx.teacher ? 'No exams yet. Click “New exam”.' : 'No exam for you yet. Exams from your classes appear here, and one you enter with a code appears once you start it.';
     const ul = $('x-list');
     ul.replaceChildren();
     for (const e of exams) ul.append(ctx.teacher ? teacherRow(e) : studentRow(e));
@@ -99,11 +105,12 @@
 
   function teacherRow(e) {
     const status = el('span', { className: `pill ${e.published ? 'p-edited' : 'p-none'}`, textContent: e.published ? 'Published' : 'Draft' });
-    const sat = (e.attempts ? ` · ${e.submitted}/${e.attempts} submitted` : '') + ((e.classIds || []).length > 1 ? ` · classes: ${e.className}` : '');
+    const sat = (e.attempts ? ` · ${e.submitted}/${e.attempts} submitted` : '') + ` · ${(e.classIds || []).length ? e.className : 'no class'}`;
     return el('li', null,
-      el('a', { className: 'title', href: link(e.id), textContent: e.title }),
+      el('div', { className: 'x-name' }, el('a', { className: 'title', href: link(e.id), textContent: e.title }), codeChips(e, codes[e.id])),
       status,
       el('span', { className: 'meta', textContent: examMeta(e) + sat }),
+      ...entryControls(e, codes[e.id]),
       el('a', { className: 'btn small', href: link(e.id), textContent: 'Results' }),
       button('Edit', 'small', () => openEditor(e.id)),
       button(e.published ? 'Unpublish' : 'Publish', 'small', async () => {
@@ -118,9 +125,80 @@
       }));
   }
 
+  /** Copy text to the clipboard; plain-HTTP pages (the LAN address) have no clipboard API, so fall back to a hidden field. */
+  async function copyText(text, b) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch {
+      const t = el('textarea', { value: text }); t.style.position = 'fixed'; t.style.opacity = '0'; document.body.append(t); t.select();
+      try { ok = document.execCommand('copy'); } catch { /* ignore */ }
+      t.remove();
+    }
+    const old = b.textContent;
+    b.textContent = ok ? 'Copied' : 'Press Ctrl+C';
+    setTimeout(() => { b.textContent = old; }, 1500);
+  }
+
+  const clockTime = (v) => new Date(v).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+
+  /** The exam's code(s) under its name, with Copy. The code is the same whether or not entry is open; it lets people in only while entry is open. */
+  function codeChips(e, sets) {
+    if (!e.requireCode) return el('span', { className: 'muted small', title: 'Students of its class start it from their Exams page. Edit the exam and tick the code box to give it a code.', textContent: 'No code (class exam)' });
+    if (!sets || !sets.length) return null;
+    const many = sets.length > 1;
+    return el('div', { className: 'x-chips' },
+      el('span', { className: 'muted small', textContent: many ? 'Codes' : 'Code' }),
+      ...sets.map((x) => el('span', { className: 'x-chip', title: e.entryOpen ? 'The code students type' : 'Works once you open entry' },
+        many ? el('span', { className: 'x-chip-set', textContent: `Set ${x.label}` }) : null,
+        el('b', { className: 'x-chip-code', textContent: x.code }),
+        button('Copy', 'small', (ev) => copyText(x.code, ev.currentTarget)))),
+      many ? button('Copy all', 'small', (ev) => copyText(sets.map((x) => `Set ${x.label}: ${x.code}`).join('\n'), ev.currentTarget)) : null);
+  }
+
+  /** For an exam with entry codes: open or close entry, and show the codes to read out. */
+  function entryControls(e, sets) {
+    if (!e.requireCode || !e.published) return [];
+    if (!e.entryOpen) {
+      return [button('Open entry', 'small primary', async () => {
+        const v = window.prompt('Keep entry open for how many minutes? (it closes by itself; students already inside carry on)', '15');
+        if (v === null) return;
+        const r = await call('POST', `/exams/${e.id}/entry`, { open: true, minutes: Number(v) });
+        if (!r.ok) return msg('x-msg', errText(r, 'Could not open entry.'), 'err');
+        await showList('Entry is open: students can type the code shown under the exam name.');
+      })];
+    }
+    return [
+      el('span', { className: 'pill p-live', title: 'Students can type a code and start', textContent: `Entry open until ${clockTime(e.entryUntil)}` }),
+      button('Big codes', 'small', () => showCodes(e.title, sets, e.entryUntil)),
+      button('Close entry', 'small', async () => {
+        const r = await call('POST', `/exams/${e.id}/entry`, { open: false });
+        if (r.ok) showList('Entry closed. Students already inside carry on.'); else msg('x-msg', errText(r, 'Could not close entry.'), 'err');
+      }),
+    ];
+  }
+
+  /** The codes, big enough to read from the back of a room. */
+  function showCodes(title, sets, until) {
+    let d = $('x-codes-dialog');
+    if (!d) { d = el('dialog', { id: 'x-codes-dialog', className: 'x-codes' }); document.body.append(d); d.addEventListener('mousedown', (e) => { if (e.target === d) d.close(); }); }
+    d.replaceChildren(
+      el('h3', { textContent: title }),
+      el('p', { className: 'muted small', textContent: until ? `Entry is open until ${clockTime(until)}.` : 'Entry is open.' }),
+      el('div', { className: 'x-codes-row' }, ...sets.map((x) => el('div', { className: 'x-code-card' },
+        sets.length > 1 ? el('span', { className: 'x-code-set', textContent: `Set ${x.label}` }) : null,
+        el('span', { className: 'x-code-digits', textContent: x.code }),
+        button('Copy', 'small', (ev) => copyText(x.code, ev.currentTarget))))),
+      el('p', { className: 'muted small', textContent: 'Students type this code on the cc-studio page (a banner at the top shows while entry is open).' }),
+      button('Close', 'primary', () => d.close()));
+    if (!d.open) d.showModal();
+  }
+
   function studentRow(e) {
     const li = el('li', null, el('span', { className: 'title', textContent: e.title }), el('span', { className: 'meta', textContent: examMeta(e) }));
-    if (e.state === 'open' || e.state === 'in_progress') {
+    if (e.state === 'waiting') {
+      li.append(el('span', { className: 'pill', title: 'Your teacher opens entry when the exam begins', textContent: 'Waiting for your teacher to open entry' }));
+    } else if (e.state === 'open' && e.requireCode) {
+      li.append(button('Enter exam code', 'primary small', () => window.CCExamEntry && window.CCExamEntry.open({ title: e.title })));
+    } else if (e.state === 'open' || e.state === 'in_progress') {
       const resume = e.state === 'in_progress';
       li.append(button(resume ? 'Continue exam' : 'Start exam', 'primary small', () => {
         if (!resume && !window.confirm(`Start "${e.title}"?\n\nYou have ${e.durationMin} minutes from now and the clock does not stop if you leave. `
@@ -144,22 +222,25 @@
 
   // ---- The editor ----
 
-  let editing = null; // { id, locked, questions }
+  let editing = null; // { id, locked, questions, sets }
 
-  const newQuestion = () => ({ title: '', prompt: '', language: 'c', points: 10, starter: STARTERS.c, tests: [{ input: '', expected: '', hidden: false }] });
+  const newQuestion = () => ({ title: '', prompt: '', language: 'c', points: 10, starter: STARTERS.c, set: '', tests: [{ input: '', expected: '', hidden: false }] });
+  const MAX_PDF_MB = 10;
 
   async function openEditor(examId) {
     msg('x-form-msg', '');
-    let exam = { title: '', instructions: '', durationMin: 60, opensAt: null, closesAt: null, showScores: false, attempts: 0 };
+    let exam = { title: '', instructions: '', durationMin: 60, opensAt: null, closesAt: null, showScores: false, attempts: 0, requireCode: true };
     let questions = [newQuestion()];
+    let sets = [{ id: null, label: 'A', code: null, pdfName: null }];
     if (examId) {
       const r = await call('GET', `/exams/${examId}`);
       if (!r.ok) return msg('x-msg', errText(r, 'Could not open the exam.'), 'err');
       exam = r.json.exam;
-      questions = r.json.questions.map((q) => ({ title: q.title, prompt: q.prompt, language: q.language, points: q.points, starter: q.starter, tests: q.tests.map((t) => ({ ...t })) }));
+      questions = r.json.questions.map((q) => ({ title: q.title, prompt: q.prompt, language: q.language, points: q.points, starter: q.starter, set: q.set || '', tests: q.tests.map((t) => ({ ...t })) }));
+      sets = r.json.sets.map((x) => ({ id: String(x.id), label: x.label, code: x.code, pdfName: x.pdfName }));
     }
-    editing = { id: examId, locked: exam.attempts > 0, questions };
-    await renderClassPicker(examId ? exam.classIds.map(String) : [String(ctx.classId)]);
+    editing = { id: examId, locked: exam.attempts > 0, questions, sets };
+    editing.noClass = !(exam.classIds || []).length; // old exams may still belong to classes; new ones never do
     $('x-form-title').textContent = examId ? 'Edit exam' : 'New exam';
     $('x-title').value = exam.title;
     $('x-instructions').value = exam.instructions;
@@ -167,32 +248,87 @@
     $('x-opens').value = toLocalInput(exam.opensAt);
     $('x-closes').value = toLocalInput(exam.closesAt);
     $('x-show').checked = exam.showScores;
+    $('x-require').checked = Boolean(exam.requireCode);
+    if (editing.noClass) $('x-require').checked = true;
+    $('x-require').disabled = editing.locked || editing.noClass;
     $('x-locked').hidden = !editing.locked;
     $('x-add-q').hidden = editing.locked;
+    renderSets();
     renderQuestions();
     screen('edit');
     window.scrollTo({ top: 0 });
-  }
-
-  /** One checkbox per class this teacher has; `chosen` are ticked. */
-  async function renderClassPicker(chosen) {
-    const r = await call('GET', '/classes');
-    const classes = r.ok ? r.json.classes : [];
-    $('x-classes').replaceChildren(...classes.map((c) => {
-      const box = el('input', { type: 'checkbox', value: String(c.id), checked: chosen.includes(String(c.id)) });
-      return el('label', { className: 'x-check' }, box, ` ${c.name}`, el('span', { className: 'meta', textContent: ` · ${plural(c.studentCount, 'student')}` }));
-    }));
   }
 
   /** A labelled text control that writes into the model as you type. */
   function field(label, node, cls) {
     return el('label', { className: cls || '' }, label, node);
   }
+  /** Which set a question is in: every set, or one. */
+  function setSelect(q) {
+    const sel = el('select', null, el('option', { value: '', textContent: 'All sets' }), ...editing.sets.map((x) => el('option', { value: x.label, textContent: `Set ${x.label}` })));
+    sel.value = q.set || '';
+    sel.addEventListener('change', () => { q.set = sel.value; });
+    return sel;
+  }
   function bound(tag, obj, key, props) {
     const n = el(tag, { value: obj[key], ...(props || {}) });
     n.addEventListener('input', () => { obj[key] = props && props.type === 'number' ? Number(n.value) : n.value; });
     return n;
   }
+
+  /** One row per set: its name, its code (once saved), and the optional PDF of the printed paper. */
+  function renderSets() {
+    const { sets, locked } = editing;
+    const holder = $('x-sets');
+    holder.replaceChildren();
+    const several = sets.length > 1;
+    for (const [i, x] of sets.entries()) {
+      const name = el('input', { type: 'text', value: x.label, maxLength: 20, disabled: locked, 'aria-label': 'Set name', placeholder: 'A' });
+      name.addEventListener('input', () => {
+        for (const q of editing.questions) if (q.set === x.label) q.set = name.value.trim();
+        x.label = name.value.trim();
+      });
+      name.addEventListener('change', renderQuestions);
+      const file = el('input', { type: 'file', accept: 'application/pdf,.pdf', hidden: true });
+      file.addEventListener('change', () => {
+        const f = file.files[0];
+        if (!f) return;
+        if (f.size > MAX_PDF_MB * 1024 * 1024) { msg('x-form-msg', `That PDF is larger than ${MAX_PDF_MB} MB.`, 'err'); file.value = ''; return; }
+        if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { msg('x-form-msg', 'Choose a PDF file.', 'err'); file.value = ''; return; }
+        msg('x-form-msg', '');
+        x.file = f; x.removePdf = false;
+        renderSets();
+      });
+      const pdfText = x.file ? `${x.file.name} (will upload when you save)` : (x.pdfName && !x.removePdf ? x.pdfName : 'No PDF');
+      const pdf = el('span', { className: 'x-pdf' },
+        el('span', { className: 'x-pdf-name', textContent: pdfText }),
+        button(x.file || (x.pdfName && !x.removePdf) ? 'Replace PDF' : 'Attach PDF (optional)', 'small', () => file.click()),
+        x.id && x.pdfName && !x.removePdf && !x.file ? el('a', { className: 'btn small', href: `/api/exams/${editing.id}/sets/${x.id}/pdf`, target: '_blank', rel: 'noopener', textContent: 'View' }) : null,
+        x.file || (x.pdfName && !x.removePdf) ? button('Remove PDF', 'small', () => { if (x.file) x.file = null; else x.removePdf = true; renderSets(); }) : null,
+        file);
+      holder.append(el('div', { className: 'x-set' },
+        el('label', { className: 'x-set-name' }, several ? 'Set' : 'Set name', name),
+        el('span', { className: 'x-set-code', title: 'Students type this code to enter', textContent: x.code ? `Code ${x.code}` : 'Code made when you save' }),
+        pdf,
+        locked || sets.length === 1 ? null : button('Remove set', 'danger small', () => {
+          for (const q of editing.questions) if (q.set === x.label) q.set = '';
+          sets.splice(i, 1); renderSets(); renderQuestions();
+        })));
+    }
+    $('x-add-set').hidden = locked;
+    $('x-add-set').disabled = sets.length >= 4;
+  }
+
+  $('x-add-set').addEventListener('click', () => {
+    const used = new Set(editing.sets.map((x) => x.label.toLowerCase()));
+    const label = ['A', 'B', 'C', 'D', 'E'].find((l) => !used.has(l.toLowerCase())) || `Set ${editing.sets.length + 1}`;
+    editing.sets.push({ id: null, label, code: null, pdfName: null });
+    $('x-require').checked = true; // several sets only make sense with codes
+    renderSets(); renderQuestions();
+  });
+  $('x-require').addEventListener('change', () => {
+    if (!$('x-require').checked && editing.sets.length > 1) { msg('x-form-msg', 'Several sets need entry codes, so that each student gets their own set. Remove the extra sets first.', 'err'); $('x-require').checked = true; }
+  });
 
   function renderQuestions() {
     const holder = $('x-questions');
@@ -227,6 +363,7 @@
           field('Title', bound('input', q, 'title', { type: 'text', maxLength: 100, placeholder: 'Sum of two numbers' }), 'x-wide'),
           field('Points', bound('input', q, 'points', { type: 'number', min: 1, max: 1000, step: 1 })),
           field('Language', lang),
+          editing.sets.length > 1 ? field('Belongs to', setSelect(q)) : null,
           field('Question text', bound('textarea', q, 'prompt', { rows: 4, maxLength: 8000, placeholder: 'Read two integers and print their sum.' }), 'x-wide'),
           field('Starter code (what the student sees first)', bound('textarea', q, 'starter', { rows: 6, spellcheck: false, className: 'x-mono' }), 'x-wide')),
         el('h5', { textContent: 'Test cases' }),
@@ -250,18 +387,56 @@
       opensAt: fromLocalInput($('x-opens').value),
       closesAt: fromLocalInput($('x-closes').value),
       showScores: $('x-show').checked,
-      classIds: [...$('x-classes').querySelectorAll('input:checked')].map((b) => b.value),
+      requireCode: $('x-require').checked,
     };
-    if (!payload.classIds.length) { msg('x-form-msg', 'Tick at least one class.', 'err'); window.scrollTo({ top: 0 }); return; }
-    if (!editing.locked) payload.questions = editing.questions;
+    if (!editing.id) payload.classIds = []; // exams are independent of classes; an old exam keeps the classes it already has
+    if (editing.noClass && !payload.requireCode) { msg('x-form-msg', 'An exam that belongs to no class is entered by code: keep “Students enter a 4-digit exam code” on.', 'err'); window.scrollTo({ top: 0 }); return; }
+    if (!editing.locked) {
+      payload.sets = editing.sets.map((x) => ({ id: x.id, label: x.label }));
+      payload.questions = editing.questions;
+    }
     $('x-save').disabled = true;
     const r = editing.id
       ? await call('PUT', `/exams/${editing.id}`, payload)
       : await call('POST', '/exams', payload);
+    if (!r.ok) { $('x-save').disabled = false; msg('x-form-msg', errText(r, 'Could not save the exam.'), 'err'); window.scrollTo({ top: 0 }); return; }
+    const wasNew = !editing.id;
+    const failed = await savePdfs(editing.id || r.json.exam.id);
     $('x-save').disabled = false;
-    if (!r.ok) { msg('x-form-msg', errText(r, 'Could not save the exam.'), 'err'); window.scrollTo({ top: 0 }); return; }
-    showList(editing.id ? 'Exam saved.' : 'Exam saved as a draft. Publish it when you are ready for students to start.');
+    if (failed) { await showList(); msg('x-msg', `${wasNew ? 'Exam saved as a draft' : 'Exam saved'}, but ${failed} Open Edit to try the PDF again.`, 'err'); return; }
+    showList(wasNew ? 'Exam saved as a draft. Publish it when you are ready for students to start.' : 'Exam saved.');
   });
+
+  /** After saving: send each set's chosen PDF (or remove the one it had). Resolves to a sentence when one failed, else ''. */
+  async function savePdfs(examId) {
+    const todo = editing.sets.filter((x) => x.file || x.removePdf);
+    if (!todo.length) return '';
+    const saved = await call('GET', `/exams/${examId}`);
+    if (!saved.ok) return 'the PDF could not be uploaded.';
+    const idOf = new Map(saved.json.sets.map((x) => [x.label.toLowerCase(), String(x.id)]));
+    for (const x of todo) {
+      const sid = x.id || idOf.get(x.label.toLowerCase());
+      if (!sid) return `the PDF for set ${x.label} could not be uploaded.`;
+      if (x.file) {
+        let res;
+        try {
+          res = await fetch(`/api/exams/${examId}/sets/${sid}/pdf`, {
+            method: 'PUT', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/pdf', 'X-File-Name': encodeURIComponent(x.file.name) }, body: x.file,
+          });
+        } catch { res = null; }
+        if (!res || !res.ok) {
+          let why = 'no connection';
+          try { why = res ? (await res.json()).error || `error ${res.status}` : why; } catch { /* keep */ }
+          return `the PDF for set ${x.label} did not upload (${why}).`;
+        }
+      } else {
+        const d = await call('DELETE', `/exams/${examId}/sets/${sid}/pdf`);
+        if (!d.ok) return `the PDF for set ${x.label} could not be removed.`;
+      }
+    }
+    return '';
+  }
 
   // ---- Results ----
 
@@ -284,7 +459,8 @@
     if (!poll) poll = setInterval(() => { if (!$('x-results-card').hidden && $('x-review').hidden) showResults(examId, true); }, 15000);
   }
 
-  function renderResults({ exam, questions, students }) {
+  function renderResults({ exam, questions, students, sets = [] }) {
+    const withSets = sets.length > 1;
     $('x-r-title').textContent = exam.title;
     const submitted = students.filter((s) => s.state === 'submitted').length;
     const running = students.filter((s) => s.state === 'in_progress').length;
@@ -293,8 +469,8 @@
     $('x-r-table').hidden = students.length === 0;
     const several = exam.classCount > 1;
     $('x-r-head').replaceChildren(el('tr', null,
-      el('th', { textContent: 'Student' }), several ? el('th', { textContent: 'Class' }) : null, el('th', { textContent: 'Status' }),
-      ...questions.map((q) => el('th', { className: 'a-col', title: q.title, textContent: `${q.title} (${q.points})` })),
+      el('th', { textContent: 'Student' }), several ? el('th', { textContent: 'Class' }) : null, withSets ? el('th', { textContent: 'Set' }) : null, el('th', { textContent: 'Status' }),
+      ...questions.map((q) => el('th', { className: 'a-col', title: q.title, textContent: `${q.title} (${q.points})${q.set ? ` · ${q.set}` : ''}` })),
       el('th', { textContent: `Total / ${exam.totalPoints}` }), el('th', { textContent: 'Flags', title: 'Unusual activity worth a closer look' }), el('th', { textContent: 'Left the page' }), el('th', { textContent: 'Paste attempts' }), el('th', { textContent: 'IP' }), el('th', { textContent: 'Device' }), el('th')));
     const body = $('x-r-body');
     body.replaceChildren();
@@ -309,12 +485,14 @@
       const started = s.state !== 'not_started';
       const contact = s.fullName ? (s.username || s.email) : (s.username ? s.email : null);
       body.append(el('tr', null,
-        el('td', { className: 'user' }, el('span', { className: 'uname' }, who(s), s.studentId ? el('span', { className: 'sid', textContent: s.studentId }) : null),
-          contact ? el('span', { className: 'ucontact', textContent: contact }) : null),
-        several ? el('td', { textContent: s.className || '—' }) : null,
+        el('td', { className: 'user' }, el('span', { className: 'uname' }, who(s), s.studentId ? el('span', { className: 'sid', textContent: s.studentId }) : null,
+          s.guest ? el('span', { className: 'pill x-warn-pill', title: 'Sat as a guest with no account: the name, ID and section are what they typed, so they are not verified', textContent: 'guest' }) : null),
+          s.guest ? el('span', { className: 'ucontact', textContent: `Section ${s.section || '—'}` }) : (contact ? el('span', { className: 'ucontact', textContent: contact }) : null)),
+        several ? el('td', { textContent: s.className || (s.guest ? 'Guest' : '—') }) : null,
+        withSets ? el('td', { textContent: s.set || '—' }) : null,
         status,
         ...questions.map((q) => el('td', { textContent: pts(s.points[q.id]) })),
-        el('td', { className: 'x-score', textContent: pts(s.total) }),
+        el('td', { className: 'x-score', title: `Out of ${s.outOf}`, textContent: pts(s.total) + (s.total !== null && s.outOf !== exam.totalPoints ? ` / ${s.outOf}` : '') }),
         flagCell(s),
         el('td', { className: s.awayCount ? 'x-warn' : '', textContent: started ? (s.awayCount ? `${s.awayCount}× · ${duration(s.awayMs)}` : 'never') : '—' }),
         el('td', { className: s.pastes ? 'x-warn' : '', textContent: started ? String(s.pastes) : '—' }),
@@ -323,8 +501,17 @@
         el('td', null, started ? el('div', { className: 'actions-cell' },
           button('Review', 'small', () => showReview(exam.id, s.id)),
           el('a', { className: 'btn small', href: `/?viewexam=${exam.id}:${s.id}`, title: 'Open their answers in the editor to read and run them', textContent: 'View / run code' }),
-          button('+ Time', 'small', () => giveTime(exam.id, s, () => showResults(exam.id)))) : null)));
+          button('+ Time', 'small', () => giveTime(exam.id, s, () => showResults(exam.id))),
+          s.guest ? button(s.reentry ? 'Let back in ✓' : 'Let back in', 'small', () => letBackIn(exam.id, s, () => showResults(exam.id))) : null) : null)));
     }
+  }
+
+  /** A guest lost their browser's sign-in: the next entry with their ID and name takes the sitting over (the old browser is out). */
+  async function letBackIn(examId, s, then) {
+    if (!window.confirm(`Let ${who(s)} back in? They can enter again with the code, their name and ID "${s.studentId}". Whoever is using the sitting now will be signed out of it.`)) return;
+    const r = await call('POST', `/exams/${examId}/attempts/${s.id}/reentry`, {});
+    await then();
+    msg('x-r-msg', r.ok ? `${who(s)} can enter again with the code.` : errText(r, 'Could not do that.'), r.ok ? 'ok' : 'err');
   }
 
   /** The submitting IP (else the last one seen), flagged when the sitting was used from more than one address. */
@@ -340,7 +527,7 @@
     const sitting = s.state ? s.state === 'in_progress' : !s.submittedAt;
     const ask = sitting
       ? `How many minutes to add to ${who(s)}'s time (1 to 240)? Their clock updates within a few seconds.`
-      : `${who(s)} has submitted. Open the exam again for how many minutes (1 to 240)? Their answers are kept; they continue with Continue exam on the class page.`;
+      : `${who(s)} has submitted. Open the exam again for how many minutes (1 to 240)? Their answers are kept; they continue with Continue exam on this page.`;
     const v = window.prompt(ask, '10');
     if (v === null) return;
     const g = await call('POST', `/exams/${examId}/attempts/${s.id}/reopen`, { minutes: Number(v) });
@@ -393,6 +580,7 @@
     const head = el('div', { className: 'row x-review-head' },
       el('div', { className: 'grow' },
         el('h3', { textContent: who(s) }),
+        s.guest || s.setLabel ? el('p', { className: 'muted small', textContent: [s.guest ? `Guest · section ${s.section || '—'} · ID ${s.studentId || '—'} (typed by them, not verified)` : null, s.setLabel && d.hasSets ? `Set ${s.setLabel}` : null].filter(Boolean).join(' · ') }) : null,
         el('p', { className: 'muted small', textContent: `Started ${fmtDateTime(s.startedAt)} · ${done ? `submitted ${fmtDateTime(s.submittedAt)}${s.autoSubmitted ? ' (time ran out)' : ''}` : `still sitting, ends ${fmtDateTime(s.deadlineAt)}`} · total ${pts(d.total)} / ${d.totalPoints}` })),
       el('a', { className: 'btn', href: `/?viewexam=${examId}:${uid}`, title: 'Open the answers that count in the editor to read, run and try them. Nothing is saved.', textContent: 'View / run code' }),
       button('← All students', '', () => showResults(examId)),
@@ -691,14 +879,23 @@
 
   $('x-r-sim').addEventListener('click', () => showSimilarity(resultsFor));
 
-  // ---- Entry points for classes.js ----
+  // ---- The address: #exam=ID shows that exam's results (teachers) ----
 
-  window.CCExams = {
-    open(classId, teacher, examId) {
-      ctx = { classId, teacher };
-      if (teacher && examId) return showResults(examId);
-      return showList();
-    },
-    close() { stopPoll(); },
-  };
+  function route() {
+    const m = /^#exam=(\d+)$/.exec(window.location.hash);
+    if (ctx.teacher && m) return showResults(m[1]);
+    stopPoll();
+    return showList();
+  }
+  window.addEventListener('hashchange', route);
+
+  (async function init() {
+    let me = null;
+    try { me = await call('GET', '/me'); } catch { /* offline */ }
+    $('loading').hidden = true;
+    if (!me || !me.ok || !me.json.user) { $('signed-out').hidden = false; return; }
+    ctx = { teacher: me.json.user.role === 'teacher' || me.json.user.role === 'superadmin' };
+    $('exams').hidden = false;
+    route();
+  })();
 })();

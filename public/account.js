@@ -42,13 +42,13 @@
 
   /** The sidebar footer (avatar, name) and the account section at the top of the settings menu. */
   function renderButton() {
-    const label = user ? (user.username || user.email) : '';
+    const label = user ? (user.username || user.email || user.fullName || 'Guest') : ''; // a guest has only a name
     window.CCAvatar.set($('user-avatar'), user, user ? label.charAt(0).toUpperCase() : 'cc');
     $('user-name').textContent = user ? label : 'cc-studio';
     $('user-sub').textContent = user ? 'Signed in · Settings' : 'Settings';
     $('acct-section').hidden = false;
     $('acct-admin').hidden = !(user && user.role === 'superadmin');
-    if (window.CCGithub) window.CCGithub.setUser(user && !viewing ? user : null);
+    if (window.CCGithub) window.CCGithub.setUser(user && !viewing && !user.guest ? user : null);
     $('share').hidden = !(user && (user.role === 'teacher' || user.role === 'superadmin') && !viewing);
     $('acct-out').hidden = !!user;
     $('acct-in').hidden = !user;
@@ -71,7 +71,7 @@
 
   async function pushNow() {
     clearTimeout(saveTimer);
-    if (!user) return;
+    if (!user || user.guest) return; // a guest has no cloud copy: only the exam
     setStatus('Saving…', 'busy');
     try {
       const sent = api.getWorkspace();
@@ -86,7 +86,7 @@
 
   /** Called by app.js after every local save. */
   function changed() {
-    if (!user || applying || viewing) return;
+    if (!user || user.guest || applying || viewing) return;
     clearTimeout(saveTimer);
     setStatus('Unsaved changes', 'busy');
     saveTimer = setTimeout(pushNow, SAVE_DELAY);
@@ -161,7 +161,7 @@
     const dlg = $('auth-dialog');
     $('auth-form').hidden = !!user;
     $('auth-account').hidden = !user;
-    if (user) $('auth-who').textContent = user.username || user.email;
+    if (user) $('auth-who').textContent = user.username || user.email || user.fullName || 'Guest';
     else { setMode('login'); $('auth-password').value = ''; }
     $('auth-gh').hidden = !githubLogin;
     $('auth-gh-box').hidden = true;
@@ -340,7 +340,7 @@
 
   async function logout() {
     clearTimeout(saveTimer);
-    if (user) await pushNow(); // do not lose the last edits
+    if (user && !user.guest) await pushNow(); // do not lose the last edits
     try { await call('POST', '/logout', {}); } catch { /* the cookie is cleared server-side on the next visit anyway */ }
     user = null;
     $('auth-dialog').close();
@@ -379,7 +379,7 @@
     // A click on the dimmed backdrop (the dialog element itself) closes it.
     $('auth-dialog').addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
     window.addEventListener('pagehide', () => {
-      if (!user || viewing) return;
+      if (!user || user.guest || viewing) return;
       // keepalive lets the last save finish while the page is going away
       fetch('/api/workspace', {
         method: 'PUT', credentials: 'same-origin', keepalive: true,
@@ -398,6 +398,7 @@
       if (!user) { setStatus('Log in to take the exam', 'err'); openDialog(); return; }
       if (await openExam()) return;
     }
+    if (user && user.guest) { setStatus(''); return; } // a guest has the exam and nothing else: no cloud files to load
     if (user && (await openStudentView())) return;
     if (user) await syncAfterLogin();
     maybeCompleteProfile();
@@ -415,6 +416,7 @@
     viewing = true;
     $('share').hidden = true;
     if (window.CCGithub) window.CCGithub.setUser(null);
+    clearTimeout(saveTimer); // an edit made while the page was loading must not be saved over the account's files
     setStatus('');
     await window.CCExam.start(id);
     return true;
