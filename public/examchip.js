@@ -27,6 +27,7 @@
 
   function startExam(e, ev) {
     if (ev) ev.preventDefault();
+    if (e.state === 'join') { if (window.CCExamEntry) window.CCExamEntry.open({}); return; } // the code says which exam
     if (e.requireCode || e.state === 'entry') { if (window.CCExamEntry) window.CCExamEntry.open({ title: e.title }); return; }
     if (!window.confirm(`Start "${e.title}"?\n\nYou have ${e.durationMin} minutes from now and the clock does not stop if you leave. `
       + 'The editor will show only the exam, with GitHub switched off. Leaving the page and pasting are recorded for your teacher.')) return;
@@ -43,6 +44,8 @@
       const left = Date.parse(e.deadlineAt) - now;
       if (left <= -15000) { load(); return; } // time is up: the server submits it, so look again
       text = `${e.title}: ${clock(left)} left`; tone = 'live'; action = 'Continue'; href = `/?exam=${e.id}`;
+    } else if (e.state === 'join') {
+      text = 'Join exam'; tone = 'open'; action = 'Enter code'; // no exam is named: the code decides which one
     } else if (e.state === 'entry' || (e.state === 'open' && e.requireCode)) {
       text = `${e.title}: entry is open`; tone = 'open'; action = 'Enter code';
     } else if (e.state === 'published') {
@@ -59,8 +62,8 @@
     }
     const more = exams.length > 1 ? ` (+${exams.length - 1} more)` : '';
     const link = action ? el('a', { className: 'ec-go', href, textContent: action }) : null;
-    if (link && (e.state === 'open' || e.state === 'entry')) link.addEventListener('click', (ev) => startExam(e, ev));
-    const next = el('div', { className: `exam-chip ec-${tone}`, role: 'status', title: `${e.title} · ${e.className}` },
+    if (link && (e.state === 'open' || e.state === 'entry' || e.state === 'join')) link.addEventListener('click', (ev) => startExam(e, ev));
+    const next = el('div', { className: `exam-chip ec-${tone}`, role: 'status', title: e.className ? `${e.title} · ${e.className}` : e.title },
       el('span', { className: 'ec-dot', 'aria-hidden': 'true' }), el('span', { className: 'ec-text', textContent: text + more }), link);
     if (chip) chip.replaceWith(next); else (bar.querySelector('.grow') || bar.firstChild).after(next);
     chip = next;
@@ -101,8 +104,14 @@
       if (x.requireCode) return { ...base, state: x.entryOpen ? 'entry' : 'published' };
       return signedOut ? { ...base, state: 'login' } : null; // a class exam: its students already have it in their own list
     }).filter(Boolean);
-    const rank = { in_progress: 0, entry: 1, open: 1, login: 1, upcoming: 2, published: 2 };
-    exams = [...mine, ...extra].sort((a, b) => (rank[a.state] ?? 3) - (rank[b.state] ?? 3)).slice(0, 3);
+    // Exams entered with a code are one message, "Join exam", whatever their number: the code decides which one.
+    const viaCode = (x) => x.state === 'entry' || x.state === 'published' || (x.requireCode && (x.state === 'open' || x.state === 'upcoming'));
+    const all = [...mine, ...extra];
+    const joinable = all.filter(viaCode);
+    const rest = all.filter((x) => !viaCode(x));
+    if (joinable.length) rest.push({ id: 'join', title: 'Join exam', className: '', state: 'join' }); // always asks for the code; the server says if entry is closed
+    const rank = { in_progress: 0, join: 1, entry: 1, open: 1, login: 1, upcoming: 2, published: 2 };
+    exams = rest.sort((a, b) => (rank[a.state] ?? 3) - (rank[b.state] ?? 3)).slice(0, 3);
     paint();
     tell(signedOut ? null : (body.sitting || null));
   }
