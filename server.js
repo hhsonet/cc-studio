@@ -17,6 +17,8 @@ const { createExamsRouter } = require('./lib/exams');
 const { createActivity, noActivity } = require('./lib/activity');
 const { createNetAllow } = require('./lib/netallow');
 const { createMarksRouter } = require('./lib/marks');
+const { createTokenRouter } = require('./lib/apitokens');
+const { createMcpRouter } = require('./lib/mcp');
 const { createGithubRouter } = require('./lib/github');
 const { createSettingsStore, createSettingsRouter } = require('./lib/settings');
 const { createAdminRouter } = require('./lib/admin');
@@ -98,6 +100,9 @@ function createApp({ runner, db, github = {}, logger = console } = {}) {
     app.locals.exams = createExamsRouter({ db, runner, logger, trustProxy: app.get('trust proxy') !== false, activity });
     app.use('/api/exams', app.locals.exams);
     app.use('/api/marks', createMarksRouter({ db, logger }));
+    // A teacher's own Claude works with their exams through /mcp, using a token made on the profile page.
+    app.use('/api/tokens', createTokenRouter({ db, logger }));
+    app.use('/mcp', createMcpRouter({ db, exams: app.locals.exams.teacher, logger }));
     // GitHub app settings: saved by an admin (Admin page), with the environment as the default.
     const settings = createSettingsStore({
       db,
@@ -122,9 +127,22 @@ function createApp({ runner, db, github = {}, logger = console } = {}) {
   });
   const publicDir = path.join(__dirname, 'public');
   const versioned = createAssetVersioner(publicDir);
-  app.get(['/', '/:page'], (req, res, next) => {
+  // A student with an exam running is sent back to it from every other page (the API refuses them too, lib/auth.js).
+  const guards = db ? createGuards(db) : null;
+  const examToReturnTo = async (req, name) => {
+    const user = guards && await guards.loadUser(req);
+    if (!user || user.role !== 'student') return null;
+    const running = await guards.runningExams(user.id);
+    if (!running.length || (name === 'index' && running.some((e) => String(e.id) === String(req.query.exam)))) return null;
+    return running[0].id;
+  };
+  app.get(['/', '/:page'], async (req, res, next) => {
     const name = req.path === '/' ? 'index' : req.params.page;
     if (!/^[A-Za-z0-9_-]+$/.test(name)) return next();
+    try {
+      const exam = await examToReturnTo(req, name);
+      if (exam) return res.set('Cache-Control', 'no-store').redirect(302, `/?exam=${exam}`);
+    } catch (e) { return next(e); }
     fs.readFile(path.join(publicDir, `${name}.html`), 'utf8', (err, html) => {
       if (err) return next();
       res.set('Cache-Control', 'no-cache').type('html').send(versioned(html));

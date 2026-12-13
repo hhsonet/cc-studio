@@ -386,6 +386,72 @@
     await loadGithub();
   });
 
+  // ---- Claude access: tokens with which a teacher's own Claude reaches /mcp (teachers only) ----
+  async function loadTokens() {
+    $('mcp-password-field').hidden = me.hasPassword === false;
+    $('mcp-password-note').hidden = me.hasPassword !== false;
+    let r;
+    try { r = await call('GET', '/tokens'); } catch { r = null; }
+    $('claude-card').hidden = !(r && r.ok);
+    if (!r || !r.ok) return;
+    const holder = $('mcp-list');
+    holder.replaceChildren();
+    if (!r.json.tokens.length) return;
+    const table = document.createElement('table');
+    const row = (tag, values) => {
+      const tr = document.createElement('tr');
+      for (const v of values) { const cell = document.createElement(tag); cell.append(v); tr.append(cell); }
+      return tr;
+    };
+    table.append(row('th', ['Token', 'Access', 'Last used', 'Expires', '']));
+    for (const t of r.json.tokens) {
+      const revoke = document.createElement('button');
+      revoke.type = 'button';
+      revoke.className = 'btn danger';
+      revoke.textContent = 'Revoke';
+      revoke.addEventListener('click', async () => {
+        if (!window.confirm(`Revoke "${t.name}"? Claude can no longer use it.`)) return;
+        let d;
+        try { d = await call('DELETE', `/tokens/${t.id}`); } catch { d = null; }
+        message($('mcp-msg'), d && d.ok ? 'Token revoked.' : 'Could not revoke it.', d && d.ok ? 'ok' : 'err');
+        $('mcp-new').hidden = true;
+        loadTokens();
+      });
+      table.append(row('td', [t.name, t.readOnly ? 'Read only' : 'Full control', t.lastUsedAt ? fmtDateTime(t.lastUsedAt) : 'Never', fmtDate(t.expiresAt), revoke]));
+    }
+    holder.append(table);
+  }
+
+  $('mcp-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    message($('mcp-msg'), '');
+    $('mcp-create').disabled = true;
+    let r;
+    try { r = await call('POST', '/tokens', { name: $('mcp-name').value, readOnly: $('mcp-readonly').checked, password: $('mcp-password').value }); } catch { r = null; }
+    $('mcp-password').value = '';
+    $('mcp-create').disabled = false;
+    if (!r || !r.ok) return message($('mcp-msg'), (r && r.json && r.json.error) || 'Could not reach the server.', 'err');
+    const url = `${window.location.origin}/mcp`;
+    const auth = `Bearer ${r.json.token}`;
+    $('mcp-command').textContent = `claude mcp add --scope user --transport http cc-studio ${url} --header "Authorization: ${auth}"`;
+    $('mcp-json').textContent = JSON.stringify({ mcpServers: { 'cc-studio': { type: 'http', url, headers: { Authorization: auth } } } }, null, 2);
+    $('mcp-new').hidden = false;
+    $('mcp-form').reset();
+    loadTokens();
+  });
+
+  for (const [btn, from] of [['mcp-copy-command', 'mcp-command'], ['mcp-copy-json', 'mcp-json']]) {
+    $(btn).addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText($(from).textContent);
+        message($('mcp-msg'), 'Copied.', 'ok');
+      } catch { // no clipboard over plain http: select it for Ctrl+C
+        window.getSelection().selectAllChildren($(from));
+        message($('mcp-msg'), 'Selected: press Ctrl+C to copy.', 'ok');
+      }
+    });
+  }
+
   $('logout').addEventListener('click', async () => {
     try { await call('POST', '/logout', {}); } catch { /* cookie expires on its own */ }
     window.location.href = '/';
@@ -401,5 +467,6 @@
     showProfile(me, ws.ok ? ws.json.workspace : null, ws.ok ? ws.json.updatedAt : null);
     $('signed-in').hidden = false;
     loadGithub();
+    if (me.role === 'teacher' || me.role === 'superadmin') loadTokens();
   })();
 })();

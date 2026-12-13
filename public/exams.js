@@ -67,6 +67,7 @@
     $('x-edit-card').hidden = name !== 'edit';
     $('x-results-card').hidden = name !== 'results';
     if (name !== 'results') stopPoll();
+    if (name !== 'edit') document.querySelector('.x-q-dialog')?.close();
   }
 
   // ---- The list ----
@@ -230,7 +231,7 @@
   async function openEditor(examId) {
     msg('x-form-msg', '');
     let exam = { title: '', instructions: '', durationMin: 60, opensAt: null, closesAt: null, showScores: false, attempts: 0, requireCode: true };
-    let questions = [newQuestion()];
+    let questions = [];
     let sets = [{ id: null, label: 'A', code: null, pdfName: null }];
     if (examId) {
       const r = await call('GET', `/exams/${examId}`);
@@ -274,6 +275,19 @@
     const n = el(tag, { value: obj[key], ...(props || {}) });
     n.addEventListener('input', () => { obj[key] = props && props.type === 'number' ? Number(n.value) : n.value; });
     return n;
+  }
+
+  /** The question text box (Markdown), with what the student will see under it as it is typed. */
+  function promptField(q) {
+    const box = bound('textarea', q, 'prompt', { rows: 6, maxLength: 8000, placeholder: 'Read two integers and print their **sum**.' });
+    const preview = el('div', { className: 'x-md-preview x-wide' });
+    const show = () => {
+      preview.hidden = !q.prompt.trim();
+      preview.replaceChildren(el('span', { className: 'muted small', textContent: 'Preview (what students see)' }), window.Markdown.render(q.prompt));
+    };
+    box.addEventListener('input', show);
+    show();
+    return [field('Question text (Markdown: **bold**, `code`, lists, tables, ``` for code blocks)', box, 'x-wide'), preview];
   }
 
   /** One row per set: its name, its code (once saved), and the optional PDF of the printed paper. */
@@ -330,51 +344,128 @@
     if (!$('x-require').checked && editing.sets.length > 1) { msg('x-form-msg', 'Several sets need entry codes, so that each student gets their own set. Remove the extra sets first.', 'err'); $('x-require').checked = true; }
   });
 
+  /** A question's controls, for the popup. `redraw` repaints them. */
+  function questionFields(q, redraw) {
+    const tests = el('div', { className: 'x-tests' });
+    for (const [j, t] of q.tests.entries()) {
+      const hidden = el('input', { type: 'checkbox', checked: t.hidden });
+      hidden.addEventListener('change', () => { t.hidden = hidden.checked; });
+      tests.append(el('div', { className: 'x-test' },
+        el('span', { className: 'x-test-n', textContent: `Test ${j + 1}` }),
+        field('Input (stdin)', bound('textarea', t, 'input', { rows: 2, spellcheck: false })),
+        field('Expected output', bound('textarea', t, 'expected', { rows: 2, spellcheck: false })),
+        el('label', { className: 'x-check' }, hidden, ' Hidden from students'),
+        button('Remove', 'small', () => { q.tests.splice(j, 1); redraw(); })));
+    }
+    const lang = el('select', null, el('option', { value: 'c', textContent: 'C' }), el('option', { value: 'cpp', textContent: 'C++' }));
+    lang.value = q.language;
+    lang.addEventListener('change', () => {
+      if (q.starter === STARTERS[q.language] || !q.starter.trim()) q.starter = STARTERS[lang.value]; // only an untouched template follows the language
+      q.language = lang.value;
+      redraw();
+    });
+    return [
+      el('div', { className: 'x-grid' },
+        field('Title', bound('input', q, 'title', { type: 'text', maxLength: 100, placeholder: 'Sum of two numbers' }), 'x-wide'),
+        field('Points', bound('input', q, 'points', { type: 'number', min: 1, max: 1000, step: 1 })),
+        field('Language', lang),
+        editing.sets.length > 1 ? field('Belongs to', setSelect(q)) : null,
+        ...promptField(q),
+        field('Starter code (what the student sees first)', bound('textarea', q, 'starter', { rows: 6, spellcheck: false, className: 'x-mono' }), 'x-wide')),
+      el('h5', { textContent: 'Test cases' }),
+      el('p', { className: 'muted small', textContent: 'The student’s program is run once per test with the input on stdin. Output must match exactly, ignoring spaces at the end of a line and blank lines at the end. Visible tests are shown to students as examples; hidden ones only count for marks. Points are shared by the share of tests passed.' }),
+      tests,
+      button('Add a test case', 'small', () => { q.tests.push({ input: '', expected: '', hidden: false }); redraw(); }),
+    ];
+  }
+
+  /** One question to read: its text as students see it, with the code and the tests folded away. */
+  function questionView(q) {
+    const hidden = q.tests.filter((t) => t.hidden).length;
+    const meta = [
+      plural(q.points, 'point'), q.language === 'cpp' ? 'C++' : 'C',
+      editing.sets.length > 1 ? (q.set ? `Set ${q.set}` : 'All sets') : null,
+      `${plural(q.tests.length, 'test case')}${hidden ? ` (${hidden} hidden)` : ''}`,
+    ];
+    const out = [
+      el('p', { className: 'muted small x-q-meta', textContent: meta.filter(Boolean).join(' · ') }),
+      q.prompt.trim() ? window.Markdown.render(q.prompt) : el('p', { className: 'muted', textContent: 'No question text.' }),
+    ];
+    if (q.starter.trim()) out.push(el('details', null, el('summary', { textContent: 'Starter code' }), el('pre', { className: 'x-code', textContent: q.starter })));
+    if (q.tests.length) {
+      out.push(el('details', null, el('summary', { textContent: 'Test cases' }), el('div', { className: 'table-wrap' }, el('table', { className: 'x-tests-table' },
+        el('thead', null, el('tr', null, ...['Test', 'Input', 'Expected output'].map((h) => el('th', { textContent: h })))),
+        el('tbody', null, ...q.tests.map((t, j) => el('tr', null,
+          el('td', { textContent: `${j + 1}${t.hidden ? ' (hidden)' : ''}` }),
+          el('td', null, el('pre', { textContent: t.input })),
+          el('td', null, el('pre', { textContent: t.expected })))))))));
+    }
+    return out;
+  }
+
   function renderQuestions() {
     const holder = $('x-questions');
     holder.replaceChildren();
     const { questions, locked } = editing;
+    if (!questions.length) holder.append(el('p', { className: 'muted', textContent: 'No questions yet. Add at least one before you save.' }));
     for (const [i, q] of questions.entries()) {
-      const tests = el('div', { className: 'x-tests' });
-      for (const [j, t] of q.tests.entries()) {
-        const hidden = el('input', { type: 'checkbox', checked: t.hidden });
-        hidden.addEventListener('change', () => { t.hidden = hidden.checked; });
-        tests.append(el('div', { className: 'x-test' },
-          el('span', { className: 'x-test-n', textContent: `Test ${j + 1}` }),
-          field('Input (stdin)', bound('textarea', t, 'input', { rows: 2, spellcheck: false })),
-          field('Expected output', bound('textarea', t, 'expected', { rows: 2, spellcheck: false })),
-          el('label', { className: 'x-check' }, hidden, ' Hidden from students'),
-          locked ? null : button('Remove', 'small', () => { q.tests.splice(j, 1); renderQuestions(); })));
-      }
-      const lang = el('select', null, el('option', { value: 'c', textContent: 'C' }), el('option', { value: 'cpp', textContent: 'C++' }));
-      lang.value = q.language;
-      lang.addEventListener('change', () => {
-        if (q.starter === STARTERS[q.language] || !q.starter.trim()) q.starter = STARTERS[lang.value]; // only an untouched template follows the language
-        q.language = lang.value;
-        renderQuestions();
-      });
       const head = el('div', { className: 'row' },
-        el('h4', { className: 'grow', textContent: `Question ${i + 1}` }),
+        el('h4', { className: 'grow', textContent: q.title.trim() ? `Question ${i + 1}: ${q.title}` : `Question ${i + 1}` }),
         locked ? null : button('↑', 'small', () => { if (i > 0) { [questions[i - 1], questions[i]] = [questions[i], questions[i - 1]]; renderQuestions(); } }),
         locked ? null : button('↓', 'small', () => { if (i < questions.length - 1) { [questions[i + 1], questions[i]] = [questions[i], questions[i + 1]]; renderQuestions(); } }),
-        locked || questions.length === 1 ? null : button('Remove', 'danger small', () => { if (window.confirm(`Remove question ${i + 1}?`)) { questions.splice(i, 1); renderQuestions(); } }));
-      const box = el('fieldset', { className: 'x-q', disabled: locked }, head,
-        el('div', { className: 'x-grid' },
-          field('Title', bound('input', q, 'title', { type: 'text', maxLength: 100, placeholder: 'Sum of two numbers' }), 'x-wide'),
-          field('Points', bound('input', q, 'points', { type: 'number', min: 1, max: 1000, step: 1 })),
-          field('Language', lang),
-          editing.sets.length > 1 ? field('Belongs to', setSelect(q)) : null,
-          field('Question text', bound('textarea', q, 'prompt', { rows: 4, maxLength: 8000, placeholder: 'Read two integers and print their sum.' }), 'x-wide'),
-          field('Starter code (what the student sees first)', bound('textarea', q, 'starter', { rows: 6, spellcheck: false, className: 'x-mono' }), 'x-wide')),
-        el('h5', { textContent: 'Test cases' }),
-        el('p', { className: 'muted small', textContent: 'The student’s program is run once per test with the input on stdin. Output must match exactly, ignoring spaces at the end of a line and blank lines at the end. Visible tests are shown to students as examples; hidden ones only count for marks. Points are shared by the share of tests passed.' }),
-        tests,
-        locked ? null : button('Add a test case', 'small', () => { q.tests.push({ input: '', expected: '', hidden: false }); renderQuestions(); }));
-      holder.append(box);
+        locked ? null : button('Edit', 'small x-edit', () => questionDialog(i)),
+        locked ? null : button('Remove', 'danger small', () => { if (window.confirm(`Remove question ${i + 1}?`)) { questions.splice(i, 1); renderQuestions(); } }));
+      holder.append(el('section', { className: 'x-q' }, head, ...questionView(q)));
     }
   }
 
-  $('x-add-q').addEventListener('click', () => { editing.questions.push(newQuestion()); renderQuestions(); });
+  /** The popup that writes a question: a new one (index null), or a copy of one in the list, put back only on Update. */
+  function questionDialog(index) {
+    const isNew = index === null;
+    const q = isNew ? newQuestion() : structuredClone(editing.questions[index]);
+    const untouched = JSON.stringify(q);
+    const dialog = el('dialog', { className: 'x-q-dialog' });
+    const body = el('div', { className: 'x-q-dialog-body' });
+    const note = el('p');
+    const say = (problem) => {
+      note.className = problem ? 'msg err grow' : 'muted grow';
+      note.textContent = problem || 'Click Save exam afterwards to keep it.';
+    };
+    const redraw = () => {
+      const top = body.scrollTop;
+      body.replaceChildren(...questionFields(q, redraw));
+      body.scrollTop = top;
+    };
+    // Typed work is not thrown away by a stray Escape; a click outside does nothing at all.
+    const cancel = () => {
+      if (JSON.stringify(q) === untouched || window.confirm(isNew ? 'Discard this question?' : 'Discard your changes to this question?')) dialog.close();
+    };
+    const done = () => {
+      let why = '';
+      if (!q.title.trim() && !q.prompt.trim()) why = 'Give the question a title or some question text.';
+      else if (!Number.isInteger(q.points) || q.points < 1 || q.points > 1000) why = 'Points must be a whole number from 1 to 1000.';
+      say(why);
+      if (why) return;
+      if (isNew) editing.questions.push(q); else editing.questions[index] = q;
+      dialog.close();
+      renderQuestions();
+      if (isNew) $('x-questions').lastElementChild.scrollIntoView({ block: 'start' });
+      else $('x-questions').querySelectorAll('.x-edit')[index].focus({ preventScroll: true });
+    };
+    dialog.append(
+      el('header', null, el('h3', { textContent: isNew ? `New question (Question ${editing.questions.length + 1})` : `Edit question ${index + 1}` })),
+      body,
+      el('footer', null, note, button('Cancel', '', cancel), button(isNew ? 'Add question' : 'Update question', 'primary', done)));
+    dialog.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } });
+    dialog.addEventListener('close', () => dialog.remove());
+    dialog.addEventListener('input', () => say(''));
+    document.body.append(dialog);
+    say('');
+    redraw();
+    dialog.showModal();
+  }
+
+  $('x-add-q').addEventListener('click', () => questionDialog(null));
   $('x-cancel').addEventListener('click', () => showList());
 
   $('x-form').addEventListener('submit', async (e) => {

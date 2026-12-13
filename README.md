@@ -197,7 +197,7 @@ Each class has a **Marks** tab: the gradebook. Nothing fills in by itself. The t
 
 ### Exams
 
-A teacher opens the **Exams** menu (its own page, not part of a class) and writes an exam, and ticks the classes that get it, or none (one exam can go to several sections; results list them together with each student's class; a class can be taken off while none of its students has started): a title, a time limit, an optional opening and closing time, and up to 20 coding questions (C or C++), each with starter code and up to 20 test cases (input on stdin, expected output, optionally hidden from students). Publishing it makes it appear for the class.
+A teacher opens the **Exams** menu (its own page, not part of a class) and writes an exam, and ticks the classes that get it, or none (one exam can go to several sections; results list them together with each student's class; a class can be taken off while none of its students has started): a title, a time limit, an optional opening and closing time, and up to 20 coding questions (C or C++), each with starter code and up to 20 test cases (input on stdin, expected output, optionally hidden from students). Publishing it makes it appear for the class. The editor lists the questions read-only; adding or editing one opens a popup. The question text is **Markdown** (headings, bold, lists, tables, code blocks, links), with a live preview in the editor; line breaks are kept, HTML is shown as typed and pictures appear as links.
 
 A student clicks **Start exam**. The editor then shows only the exam's files: a folder named from the exam's random code and the student's ID (`exam-483920-2021001`, or the username when there is no ID) with one file per question inside (`Q1.c`, `Q2.cpp`, ...), with GitHub and sharing off, a question panel with the examples and a **Check the examples** button, and a clock. The server fixes the deadline (the time limit, or the closing time if that comes first); answers are saved every couple of seconds and the server submits and marks them itself if the time runs out. An exam is open on **one device at a time**: opening it on another device takes it over and the earlier one is closed at once (it shows a message and can save nothing more). Moving to a different device or network is logged and flagged; signing in again in the same place is not. Students may submit as often as they like until the time is up: every submission is kept for the teacher, and only the last one counts and is marked. Pasting, dropping or copying text in the editor is blocked, and those attempts, and time spent away from the page, are logged for the teacher (a deterrent, not a lock: a student can still use another device).
 
@@ -237,6 +237,18 @@ Link one repository to your profile, then push and pull it from the editor.
 With a client secret, users get GitHub's normal **Authorize** page. Without one, GitHub login falls back to
 typing a short code on github.com. Stored GitHub tokens are encrypted with `TOKEN_ENCRYPTION_KEY`; if you
 change that key, everyone has to connect GitHub again.
+
+## Connect your own Claude (MCP)
+
+Teachers and super admins can let their own Claude write and run their exams. No Anthropic API key is needed and cc-studio never calls Anthropic: it is an MCP server that Claude calls.
+
+1. On the profile page, under **Claude access**, create a token: full control, or **read only** (no changes and no entry codes). Your password is asked again (accounts without one must have signed in within 10 minutes). The token is shown once, with the command to run. In claude.ai, add `https://your.site/mcp` as a custom connector with the token as a bearer token.
+2. Run that command where you use Claude Code: `claude mcp add --scope user --transport http cc-studio https://your.site/mcp --header "Authorization: Bearer ccs_..."`.
+3. Ask, for example, "make a two-set draft exam on arrays" or "who failed question 2?".
+
+Claude can list and read exams, create drafts, edit settings and questions, publish, open entry, and read results and submitted code. It cannot delete exams, change marks or manage people. Students appear by name and ID; email addresses, IP addresses and devices are never sent. Tokens last 90 days, only their hash is stored, and a new password ends them. Questions lock once a student starts, as on the web, and a sitting exam cannot be unpublished or changed through Claude.
+
+Submitted code is written by students and Claude reads it, so keep Claude Code's permission prompts on for `set_published`, `set_entry` and the editing tools. If the exam is open in your browser while Claude edits it, reload before saving.
 
 ## Admin dashboard
 

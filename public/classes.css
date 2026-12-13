@@ -83,9 +83,25 @@ label.x-check input { width: auto; margin: 0; }
 #x-form h3 { margin: 22px 0 10px; }
 .x-questions { display: grid; gap: 16px; margin-bottom: 14px; }
 .x-q { margin: 0; padding: 16px; border: 1px solid var(--bd2); border-radius: 8px; min-width: 0; }
-.x-q h4 { margin: 0; }
-.x-q h5 { margin: 16px 0 4px; font-size: 13px; }
-.x-q:disabled { opacity: 0.85; }
+.x-q h4 { margin: 0; overflow-wrap: anywhere; }
+.x-q .x-q-meta { margin: 4px 0 10px; }
+.x-q details { margin-top: 10px; }
+.x-q summary { cursor: pointer; color: var(--mu); font-size: 13px; }
+.x-q .x-code, .x-q .x-tests-table pre { font-variant-ligatures: none; }
+/* A question's test cases: Expected output gets all the room that is left, and long lines wrap instead of scrolling. */
+.x-q .x-tests-table th:first-child { width: 90px; }
+.x-q .x-tests-table th:nth-child(2) { width: 24%; }
+.x-q .x-tests-table pre { max-width: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The question popup: the title and the buttons stay put, the fields scroll between them. */
+.x-q-dialog { margin: auto; width: min(860px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; background: var(--bg2); color: var(--fg); border: 1px solid var(--bd2); border-radius: 10px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5); }
+.x-q-dialog[open] { display: flex; flex-direction: column; }
+.x-q-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+.x-q-dialog header { padding: 14px 20px; border-bottom: 1px solid var(--bd); }
+.x-q-dialog h3 { margin: 0; font-size: 16px; }
+.x-q-dialog h5 { margin: 16px 0 4px; font-size: 13px; }
+.x-q-dialog-body { min-height: 0; overflow: auto; padding: 0 20px 16px; outline: none; }
+.x-q-dialog footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding: 12px 20px; border-top: 1px solid var(--bd); }
+.x-q-dialog footer p { margin: 0; }
 .x-tests { display: grid; gap: 10px; margin: 10px 0; }
 .x-test { display: grid; gap: 10px 14px; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1fr) auto auto; align-items: start; padding: 10px; background: var(--inp); border: 1px solid var(--bd); border-radius: 6px; }
 .x-test label { margin: 0; font-size: 12px; color: var(--mu); }

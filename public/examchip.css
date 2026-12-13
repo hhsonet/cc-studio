@@ -28,3 +28,8 @@
 .ee-go { background: var(--ac); color: var(--onac); border-color: transparent; }
 .ee-go:disabled { opacity: 0.6; cursor: default; }
 .ec-open .ec-go { background: var(--ac); color: var(--onac); }
+.ee-form[hidden], .ee-wait[hidden] { display: none; }
+.ee-dialog.ee-waiting { width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; background: var(--bg); }
+.ee-wait { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 100%; box-sizing: border-box; padding: 24px; text-align: center; }
+.ee-count { font: 700 clamp(56px, 18vw, 144px)/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+.exam-cover { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; background: var(--bg); color: var(--fg); font: 16px/1.5 var(--sans); }

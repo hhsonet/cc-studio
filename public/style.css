@@ -395,7 +395,7 @@ body.resizing .sidebar, body.resizing .panel { transition: none; }
 .exam-instr summary { cursor: pointer; }
 .exam-instr p { margin: 6px 0 0; white-space: pre-wrap; }
 .exam-meta { margin: 2px 0 8px; color: var(--mu); font-size: 12px; }
-.exam-prompt { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.exam-prompt { margin: 8px 0; }
 .exam-ex { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-bottom: 10px; }
 .exam-ex span { color: var(--mu); font-size: 11px; }
 .exam-ex pre { margin: 0 0 6px; padding: 6px 9px; background: var(--inp); border: 1px solid var(--bd2); border-radius: 5px; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; }

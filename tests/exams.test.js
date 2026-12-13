@@ -253,7 +253,7 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     assert.ok(left > 29 * 60 * 1000 && left <= 30 * 60 * 1000);
     const again = await call('POST', `/api/exams/${examId}/start`, {}, ann.cookie);
     assert.equal(again.json.deadlineAt, a.json.deadlineAt);
-    assert.equal((await call('GET', `/api/exams?class=${klass.id}`, undefined, ann.cookie)).json.exams[0].state, 'in_progress');
+    assert.equal(String((await call('GET', '/api/exams/next', undefined, ann.cookie)).json.sitting.id), String(examId));
   });
 
   await t.test('questions are locked once a student has started', async () => {
@@ -322,7 +322,7 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     assert.equal(second.status, 200);
     assert.equal(second.json.count, 2);
     await new Promise((r) => setTimeout(r, 50));
-    assert.equal((await call('GET', '/api/activity', undefined, ann.cookie)).json.totals.submits, 2); // her own submits; the page's time-up call does not count
+    assert.equal((await call('GET', `/api/activity/${ann.id}`, undefined, teacher.cookie)).json.totals.submits, 2); // her own submits; the page's time-up call does not count
     await exams.idle();
     const results = await call('GET', `/api/exams/${examId}/results`, undefined, teacher.cookie);
     row = results.json.students.find((s) => String(s.id) === String(ann.id));
@@ -378,6 +378,8 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     assert.equal((await call('GET', `/api/exams/${examId}/attempts/${ann.id}`, undefined, ann.cookie)).status, 403);
     assert.equal((await call('GET', `/api/exams/${examId}/attempts/${bob.id}`, undefined, teacher.cookie)).status, 404);
 
+    // Her lists open again only when her time is up (tests/examlock.test.js).
+    await db.query("UPDATE exam_attempts SET deadline_at = now() - interval '1 second' WHERE user_id = $1 AND deadline_at > now()", [ann.id]);
     let mine = (await call('GET', `/api/exams?class=${klass.id}`, undefined, ann.cookie)).json.exams[0];
     assert.equal(mine.state, 'submitted');
     assert.equal(mine.score, null);
@@ -515,6 +517,7 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
   });
 
   await t.test('one exam can be given to several classes', async () => {
+    await db.query("UPDATE exam_attempts SET deadline_at = now() - interval '1 second' WHERE user_id = $1 AND deadline_at > now()", [ann.id]); // ann is not mid-exam here
     const cs102 = (await call('POST', '/api/classes', { name: 'CS102' }, teacher.cookie)).json.class;
     const spare = (await call('POST', '/api/classes', { name: 'Spare' }, teacher.cookie)).json.class;
     const other = (await call('POST', '/api/classes', { name: 'Not mine' }, teacher2.cookie)).json.class;
@@ -569,6 +572,7 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
   });
 
   await t.test('an exam that has not opened, or has closed, cannot be started', async () => {
+    await db.query("UPDATE exam_attempts SET deadline_at = now() - interval '1 second' WHERE user_id = $1 AND deadline_at > now()", [ann.id]); // ann is not mid-exam here
     const mk = async (extra) => (await call('POST', '/api/exams', { ...draft, ...extra }, teacher.cookie)).json.exam.id;
     const later = await mk({ title: 'Later', opensAt: new Date(Date.now() + 3600e3).toISOString() });
     const over = await mk({ title: 'Over', closesAt: new Date(Date.now() - 3600e3).toISOString() });
@@ -582,6 +586,7 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     const s = await call('POST', `/api/exams/${soon}/start`, {}, ann.cookie);
     assert.equal(s.status, 200);
     assert.ok(Date.parse(s.json.deadlineAt) - Date.parse(s.json.serverNow) <= 5 * 60e3, 'the closing time ends the sitting early');
+    await db.query("UPDATE exam_attempts SET deadline_at = now() - interval '1 second' WHERE user_id = $1 AND deadline_at > now()", [ann.id]);
     assert.equal((await call('POST', `/api/exams/${later}/publish`, { published: false }, teacher.cookie)).status, 200);
     assert.ok(!(await call('GET', `/api/exams?class=${klass.id}`, undefined, ann.cookie)).json.exams.some((e) => e.id === String(later)));
   });

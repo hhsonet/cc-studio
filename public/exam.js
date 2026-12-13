@@ -77,6 +77,8 @@
       // The last submission: it is the one that counts. `submitted` is null until the student presses Submit.
       submittedAt: paper.submittedAt, count: paper.submissionCount || 0, submitted: paper.submitted,
     };
+    // Noted now, so that logging out straight away still leaves this browser held to the exam (public/examchip.js).
+    try { localStorage.setItem('cc-studio:exam-lock', JSON.stringify({ id: S.id, until: S.deadline - S.offset })); } catch { /* storage is off */ }
     host.enter(files, pathOf[S.current], { changed, opened, pasted, examId: S.id });
     showChrome();
     renderPane();
@@ -343,7 +345,7 @@
     pane.append(
       el('h3', { textContent: q.title }),
       el('p', { className: 'exam-meta', textContent: `${q.points} point${q.points === 1 ? '' : 's'} · ${q.language === 'cpp' ? 'C++' : 'C'} · file ${S.pathOf[q.id]}` }),
-      el('p', { className: 'exam-prompt', textContent: q.prompt || 'No description.' }));
+      el('div', { className: 'exam-prompt' }, window.Markdown.render(q.prompt || 'No description.')));
     if (q.examples.length) {
       pane.append(el('h4', { textContent: q.examples.length === 1 ? 'Example' : 'Examples' }));
       q.examples.forEach((ex, i) => pane.append(

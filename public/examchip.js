@@ -75,6 +75,27 @@
     window.dispatchEvent(new CustomEvent('exam:sitting', { detail: sitting }));
   }
 
+  // ---- While an exam runs, it is the only page. Logging out does not open the others: this browser stays covered until the time is up. ----
+  const LOCK = 'cc-studio:exam-lock';
+  let cover = null;
+  function holdToExam(sitting, signedOut) {
+    let lock = null;
+    try {
+      if (sitting) localStorage.setItem(LOCK, JSON.stringify({ id: sitting.id, until: Date.parse(sitting.deadlineAt) - offset }));
+      else if (!signedOut) localStorage.removeItem(LOCK);
+      lock = JSON.parse(localStorage.getItem(LOCK));
+    } catch { /* storage is off */ }
+    const onExam = location.pathname === '/' && new URLSearchParams(location.search).has('exam');
+    if (sitting && !onExam) { location.replace(`/?exam=${sitting.id}`); return; }
+    const locked = signedOut && lock && Date.now() < lock.until;
+    if (locked && !cover) {
+      cover = el('div', { className: 'exam-cover' },
+        el('p', { textContent: 'An exam is still running in this browser. Log in to go back to it.' }),
+        el('a', { className: 'ec-go', href: `/?exam=${lock.id}`, textContent: 'Log in' }));
+      document.body.append(cover);
+    } else if (!locked && cover) { cover.remove(); cover = null; }
+  }
+
   /** The published exams anyone may see (no class, no code in the answer). */
   async function publishedExams() {
     try {
@@ -114,6 +135,7 @@
     exams = rest.sort((a, b) => (rank[a.state] ?? 3) - (rank[b.state] ?? 3)).slice(0, 3);
     paint();
     tell(signedOut ? null : (body.sitting || null));
+    if (signedOut || (r && r.ok)) holdToExam(body.sitting, signedOut);
   }
 
   load();

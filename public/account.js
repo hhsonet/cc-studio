@@ -340,7 +340,7 @@
 
   async function logout() {
     clearTimeout(saveTimer);
-    if (user && !user.guest) await pushNow(); // do not lose the last edits
+    if (user && !user.guest && !viewing) await pushNow(); // do not lose the last edits (never an exam's files or a student's)
     try { await call('POST', '/logout', {}); } catch { /* the cookie is cleared server-side on the next visit anyway */ }
     user = null;
     $('auth-dialog').close();

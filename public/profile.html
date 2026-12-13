@@ -119,6 +119,35 @@
         </div>
       </section>
 
+      <section id="claude-card" class="card" hidden>
+        <h2>Claude access</h2>
+        <p class="muted">Let your own Claude write exams, open entry and read results. No API key is needed: you give Claude Code a token made here.</p>
+        <div id="mcp-new" hidden>
+          <p><strong>Copy this now.</strong> The token is shown only once.</p>
+          <p class="muted small">Run this on the computer where you use Claude Code:</p>
+          <pre id="mcp-command" class="mcp-code"></pre>
+          <div class="actions"><button id="mcp-copy-command" class="btn small" type="button">Copy command</button></div>
+          <p class="muted small">No <code>claude</code> command there? Add this to <code>~/.claude.json</code> instead:</p>
+          <pre id="mcp-json" class="mcp-code"></pre>
+          <div class="actions"><button id="mcp-copy-json" class="btn small" type="button">Copy settings</button></div>
+        </div>
+
+        <div id="mcp-list" class="table-wrap"></div>
+        <form id="mcp-form" novalidate>
+          <label>Name for a new token <span class="opt">(where you will use it)</span>
+            <input id="mcp-name" type="text" maxlength="60" autocomplete="off" placeholder="My laptop">
+          </label>
+          <label class="mcp-check"><input id="mcp-readonly" type="checkbox"> Read only: Claude can look at exams and results but change nothing</label>
+          <label id="mcp-password-field">Your password <span class="opt">(to show it is you)</span>
+            <input id="mcp-password" type="password" autocomplete="new-password" maxlength="200">
+          </label>
+          <p id="mcp-password-note" class="muted small" hidden>You sign in with GitHub. To create a token, sign in again first: you then have 10 minutes.</p>
+          <p id="mcp-msg" class="msg" role="status" hidden></p>
+          <div class="actions"><button id="mcp-create" class="btn primary" type="submit">Create token</button></div>
+        </form>
+        <p class="muted small">Anyone with a token can manage your exams and see your students' names, IDs, code and marks, which go to Claude when you ask about them. Tokens last 90 days; changing your password ends them all.</p>
+      </section>
+
     </div>
   </main>
   <script src="theme.js"></script>

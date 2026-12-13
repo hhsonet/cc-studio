@@ -192,6 +192,7 @@ test('exam sets, 4-digit entry codes, guests and the paper PDF', { skip: !DB_URL
   const plain = await call('POST', '/api/exams', { title: 'Quiz', durationMin: 10, classIds: [klass.id], questions: [q('One', '')] }, teacher.cookie);
   assert.equal(plain.status, 201);
   await call('POST', `/api/exams/${plain.json.exam.id}/publish`, { published: true }, teacher.cookie);
+  await db.query("UPDATE exam_attempts SET deadline_at = now() - interval '1 second' WHERE user_id = $1 AND deadline_at > now()", [ann.id]); // the Midterm is over for her
   const quiz = await call('POST', `/api/exams/${plain.json.exam.id}/start`, {}, ann.cookie);
   assert.equal(quiz.status, 200);
   assert.equal(quiz.json.set, null); // one set: no label shown
@@ -235,4 +236,29 @@ test('exam sets, 4-digit entry codes, guests and the paper PDF', { skip: !DB_URL
   assert.ok(shown.sets.every((x) => /^\d{4}$/.test(x.code)));
   assert.equal((await call('GET', '/api/exams/codes', undefined, ann.cookie)).status, 403);
   assert.equal((await call('GET', '/api/exams/codes')).status, 401);
+
+  // ---- A right code before the start time says when the exam opens, with entry open or not ----
+  await db.query("UPDATE exams SET opens_at = now() + interval '2 hours', closes_at = NULL WHERE id = $1", [examId]);
+  const startsAt = (await db.query('SELECT opens_at FROM exams WHERE id = $1', [examId])).rows[0].opens_at.toISOString();
+  const waiter = { code: shown.sets[0].code, fullName: 'Early Bird', studentId: '2026777', section: 'B1' };
+  const tooEarly = () => call('POST', '/api/exams/enter', waiter);
+  assert.equal((await call('POST', '/api/exams/enter', { code: waiter.code })).status, 400); // a guest's details are asked before the wait, not after
+  for (const open of [true, false]) {
+    await call('POST', `/api/exams/${examId}/entry`, { open }, teacher.cookie);
+    const r = await tooEarly();
+    assert.deepEqual([r.status, r.json.code, r.json.opensAt], [403, 'early', startsAt], `entry ${open ? 'open' : 'closed'}`);
+    assert.deepEqual([r.json.examId, r.json.title, Boolean(r.json.pass), r.cookie], [examId, 'Midterm', true, '']); // nothing is started or created
+    const gate = (await call('GET', `/api/exams/${examId}/gate`)).json; // what the waiting screen watches
+    assert.deepEqual([gate.entryOpen, gate.opensAt], [open, startsAt]);
+    assert.ok(!JSON.stringify(gate).includes(waiter.code));
+  }
+  // When the time comes, the pass from the wait enters with the same code.
+  await call('POST', `/api/exams/${examId}/entry`, { open: true }, teacher.cookie);
+  const pass = (await tooEarly()).json.pass;
+  await db.query("UPDATE exams SET opens_at = now() - interval '1 second' WHERE id = $1", [examId]);
+  assert.equal((await call('POST', '/api/exams/enter', { ...waiter, pass })).status, 200);
+  assert.equal((await call('GET', `/api/exams/${plain.json.exam.id}/gate`)).status, 404); // no codes, no gate
+  const used = [...shown.sets.map((x) => x.code), freeOpen.json.sets[0].code];
+  const unused = ['1111', '2222', '3333', '4444'].find((c) => !used.includes(c));
+  assert.equal((await call('POST', '/api/exams/enter', { code: unused })).status, 404); // a wrong code learns nothing
 });

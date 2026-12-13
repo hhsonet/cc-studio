@@ -66,6 +66,14 @@ td.user { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 }
 td select { margin: 0; padding: 4px 8px; font-size: 13px; width: auto; background: var(--inp); color: var(--fg); border: 1px solid var(--bd2); border-radius: 5px; }
 
+/* Claude access card */
+.mcp-code { margin: 6px 0; padding: 10px 12px; background: var(--inp); border: 1px solid var(--bd2); border-radius: 6px; font: 12px/1.5 var(--mono); font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+#mcp-new { margin-bottom: 16px; }
+#mcp-list { margin-bottom: 12px; }
+label.mcp-check { display: flex; align-items: center; gap: 8px; }
+label.mcp-check input { width: auto; margin: 0; }
+#mcp-password-field[hidden] { display: none; }
+
 /* GitHub card */
 .gh-code { display: block; margin: 8px 0; padding: 10px 14px; text-align: center; background: var(--inp); border: 1px solid var(--bd2); border-radius: 6px; font: 600 24px var(--mono); letter-spacing: 0.2em; color: var(--ac2); user-select: all; }
 .gh-actions { gap: 8px; flex-wrap: wrap; }
