@@ -225,7 +225,7 @@
 
   let editing = null; // { id, locked, questions, sets }
 
-  const newQuestion = () => ({ title: '', prompt: '', language: 'c', points: 10, starter: STARTERS.c, set: '', tests: [{ input: '', expected: '', hidden: false }] });
+  const newQuestion = () => ({ title: '', prompt: '', language: 'c', points: 10, starter: STARTERS.c, set: '', ignoreExtra: false, tests: [{ input: '', expected: '', hidden: false }] });
   const MAX_PDF_MB = 10;
 
   async function openEditor(examId) {
@@ -237,7 +237,7 @@
       const r = await call('GET', `/exams/${examId}`);
       if (!r.ok) return msg('x-msg', errText(r, 'Could not open the exam.'), 'err');
       exam = r.json.exam;
-      questions = r.json.questions.map((q) => ({ title: q.title, prompt: q.prompt, language: q.language, points: q.points, starter: q.starter, set: q.set || '', tests: q.tests.map((t) => ({ ...t })) }));
+      questions = r.json.questions.map((q) => ({ title: q.title, prompt: q.prompt, language: q.language, points: q.points, starter: q.starter, set: q.set || '', ignoreExtra: Boolean(q.ignoreExtra), tests: q.tests.map((t) => ({ ...t })) }));
       sets = r.json.sets.map((x) => ({ id: String(x.id), label: x.label, code: x.code, pdfName: x.pdfName }));
     }
     editing = { id: examId, locked: exam.attempts > 0, questions, sets };
@@ -344,19 +344,37 @@
     if (!$('x-require').checked && editing.sets.length > 1) { msg('x-form-msg', 'Several sets need entry codes, so that each student gets their own set. Remove the extra sets first.', 'err'); $('x-require').checked = true; }
   });
 
+  /** The part of the question's points each test is worth, as a percentage. */
+  const shares = (tests) => {
+    const all = tests.reduce((n, t) => n + (t.weight || 1), 0);
+    return tests.map((t) => `${Math.round((100 * (t.weight || 1)) / all)}%`);
+  };
+
   /** A question's controls, for the popup. `redraw` repaints them. */
   function questionFields(q, redraw) {
     const tests = el('div', { className: 'x-tests' });
+    const shareNotes = [];
+    const showShares = () => shares(q.tests).forEach((s, j) => { shareNotes[j].textContent = `${s} of the points`; });
+    const loose = el('input', { type: 'checkbox', checked: q.ignoreExtra });
+    loose.addEventListener('change', () => { q.ignoreExtra = loose.checked; });
     for (const [j, t] of q.tests.entries()) {
       const hidden = el('input', { type: 'checkbox', checked: t.hidden });
       hidden.addEventListener('change', () => { t.hidden = hidden.checked; });
+      const weight = el('input', { type: 'number', min: 1, max: 100, step: 1, value: t.weight || 1 });
+      weight.addEventListener('input', () => { t.weight = Number(weight.value); showShares(); });
+      const share = el('span', { className: 'muted small' });
+      shareNotes.push(share);
       tests.append(el('div', { className: 'x-test' },
         el('span', { className: 'x-test-n', textContent: `Test ${j + 1}` }),
         field('Input (stdin)', bound('textarea', t, 'input', { rows: 2, spellcheck: false })),
         field('Expected output', bound('textarea', t, 'expected', { rows: 2, spellcheck: false })),
-        el('label', { className: 'x-check' }, hidden, ' Hidden from students'),
+        el('div', { className: 'x-test-side' },
+          el('label', { className: 'x-check' }, hidden, ' Hidden from students'),
+          el('label', { className: 'x-weight' }, 'Weight ', weight),
+          share),
         button('Remove', 'small', () => { q.tests.splice(j, 1); redraw(); })));
     }
+    showShares();
     const lang = el('select', null, el('option', { value: 'c', textContent: 'C' }), el('option', { value: 'cpp', textContent: 'C++' }));
     lang.value = q.language;
     lang.addEventListener('change', () => {
@@ -373,7 +391,8 @@
         ...promptField(q),
         field('Starter code (what the student sees first)', bound('textarea', q, 'starter', { rows: 6, spellcheck: false, className: 'x-mono' }), 'x-wide')),
       el('h5', { textContent: 'Test cases' }),
-      el('p', { className: 'muted small', textContent: 'The student’s program is run once per test with the input on stdin. Output must match exactly, ignoring spaces at the end of a line and blank lines at the end. Visible tests are shown to students as examples; hidden ones only count for marks. Points are shared by the share of tests passed.' }),
+      el('p', { className: 'muted small', textContent: 'The student’s program is run once per test with the input on stdin. Output must match exactly, ignoring spaces at the end of a line and blank lines at the end. Visible tests are shown to students as examples; hidden ones only count for marks. A student gets the points of the tests they pass; a test with a higher weight is worth more.' }),
+      el('label', { className: 'x-check' }, loose, ' Allow extra text before the answer, such as a prompt (“Enter n:”) or a label (“Sum =”). Text after the answer still fails.'),
       tests,
       button('Add a test case', 'small', () => { q.tests.push({ input: '', expected: '', hidden: false }); redraw(); }),
     ];
@@ -386,6 +405,7 @@
       plural(q.points, 'point'), q.language === 'cpp' ? 'C++' : 'C',
       editing.sets.length > 1 ? (q.set ? `Set ${q.set}` : 'All sets') : null,
       `${plural(q.tests.length, 'test case')}${hidden ? ` (${hidden} hidden)` : ''}`,
+      q.ignoreExtra ? 'extra text before the answer allowed' : null,
     ];
     const out = [
       el('p', { className: 'muted small x-q-meta', textContent: meta.filter(Boolean).join(' · ') }),
@@ -393,10 +413,12 @@
     ];
     if (q.starter.trim()) out.push(el('details', null, el('summary', { textContent: 'Starter code' }), el('pre', { className: 'x-code', textContent: q.starter })));
     if (q.tests.length) {
+      const weighted = q.tests.some((t) => (t.weight || 1) !== 1);
+      const share = shares(q.tests);
       out.push(el('details', null, el('summary', { textContent: 'Test cases' }), el('div', { className: 'table-wrap' }, el('table', { className: 'x-tests-table' },
         el('thead', null, el('tr', null, ...['Test', 'Input', 'Expected output'].map((h) => el('th', { textContent: h })))),
         el('tbody', null, ...q.tests.map((t, j) => el('tr', null,
-          el('td', { textContent: `${j + 1}${t.hidden ? ' (hidden)' : ''}` }),
+          el('td', { textContent: `${j + 1}${t.hidden ? ' (hidden)' : ''}${weighted ? ` · ${share[j]}` : ''}` }),
           el('td', null, el('pre', { textContent: t.input })),
           el('td', null, el('pre', { textContent: t.expected })))))))));
     }
@@ -444,6 +466,7 @@
       let why = '';
       if (!q.title.trim() && !q.prompt.trim()) why = 'Give the question a title or some question text.';
       else if (!Number.isInteger(q.points) || q.points < 1 || q.points > 1000) why = 'Points must be a whole number from 1 to 1000.';
+      else if (q.tests.some((t) => t.weight !== undefined && (!Number.isInteger(t.weight) || t.weight < 1 || t.weight > 100))) why = 'A test’s weight must be a whole number from 1 to 100.';
       say(why);
       if (why) return;
       if (isNew) editing.questions.push(q); else editing.questions[index] = q;
@@ -799,7 +822,7 @@
         const tb = el('tbody');
         for (const [j, t] of g.results.entries()) {
           tb.append(el('tr', null,
-            el('td', { textContent: `${j + 1}${t.hidden ? ' (hidden)' : ''}` }),
+            el('td', { textContent: `${j + 1}${t.hidden ? ' (hidden)' : ''}${t.weight ? ` · weight ${t.weight}` : ''}` }),
             el('td', null, el('span', { className: `pill ${t.ok ? 'p-edited' : 'x-warn-pill'}`, textContent: STATUS_TEXT[t.status] || t.status })),
             el('td', null, el('pre', { textContent: t.input })), el('td', null, el('pre', { textContent: t.expected })), el('td', null, el('pre', { textContent: t.ok ? '' : t.got }))));
         }
@@ -815,10 +838,14 @@
         replayBox(examId, uid, q, d),
         g && g.compile ? el('pre', { className: 'x-compile', textContent: g.compile }) : null,
         g && g.results.length ? el('div', { className: 'table-wrap' }, tests) : null,
-        el('div', { className: 'x-mark' }, field(`Points (0 to ${q.points})`, points), field('Note', note, 'x-grow'))));
+        el('div', { className: 'x-mark' }, field(`Points (0 to ${q.points})`, points), field('Note', note, 'x-grow')),
+        done ? el('div', { className: 'x-quick', role: 'group', 'aria-label': `Quick marks for question ${i + 1}` },
+          el('span', { className: 'muted small', textContent: 'Quick mark' }),
+          ...[0, 25, 50, 75, 100].map((p) => button(`${p}%`, 'small', () => { points.value = Math.round(q.points * p) / 100; }))) : null));
     }
     if (done) {
-      box.append(el('div', { className: 'row' }, button('Save marks', 'primary', async () => {
+      // Save, then show this student again, or the one after them.
+      const save = async (then) => {
         const out = {};
         for (const [qid, m] of Object.entries(marks)) {
           const value = m.points.value === '' ? null : Number(m.points.value);
@@ -826,8 +853,14 @@
           out[qid] = { points: value === m.auto ? null : value, note: m.note.value };
         }
         const g = await call('PUT', `/exams/${examId}/attempts/${uid}/marks`, { marks: out });
-        if (g.ok) { msg('x-r-msg', 'Marks saved.', 'ok'); showReview(examId, uid); } else msg('x-r-msg', errText(g, 'Could not save the marks.'), 'err');
-      })));
+        if (!g.ok) return msg('x-r-msg', errText(g, 'Could not save the marks.'), 'err');
+        await showReview(examId, then || uid);
+        msg('x-r-msg', `Marks saved for ${who(s)}.`, 'ok');
+        if (then) $('x-review').scrollIntoView({ block: 'start' });
+      };
+      const next = reviewOrder[here + 1];
+      box.append(el('div', { className: 'row' }, button('Save marks', 'primary', () => save()),
+        here !== -1 && next ? button('Save and next student →', '', () => save(next.id)) : null));
     }
 
     // Every submission, newest first; the newest is the one shown above and marked.

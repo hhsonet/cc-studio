@@ -106,6 +106,9 @@ label.x-check input { width: auto; margin: 0; }
 .x-test { display: grid; gap: 10px 14px; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1fr) auto auto; align-items: start; padding: 10px; background: var(--inp); border: 1px solid var(--bd); border-radius: 6px; }
 .x-test label { margin: 0; font-size: 12px; color: var(--mu); }
 .x-test-n { color: var(--mu); font: 600 12px var(--sans); padding-top: 6px; }
+.x-test-side { display: grid; gap: 6px; align-content: start; }
+.x-test-side .x-weight { display: flex; align-items: center; gap: 6px; }
+.x-test-side .x-weight input { width: 72px; }
 @media (max-width: 900px) { .x-test { grid-template-columns: minmax(0, 1fr); } }
 .x-score { font-weight: 600; white-space: nowrap; margin-left: 4px; }
 .x-warn { color: #e0a96f; font-weight: 600; }
@@ -142,6 +145,7 @@ label.x-check input { width: auto; margin: 0; }
 .x-tests-table td { padding: 6px 12px 6px 0; vertical-align: top; border-top: 1px solid var(--bd); }
 .x-tests-table pre { margin: 0; max-width: 260px; max-height: 120px; overflow: auto; font: 12px/1.45 var(--mono); }
 .x-mark { display: flex; gap: 14px; align-items: flex-start; margin-top: 12px; }
+.x-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .x-mark label { margin: 0; }
 .x-mark input[type=number] { width: 110px; }
 .x-mark .x-grow { flex: 1; min-width: 0; }

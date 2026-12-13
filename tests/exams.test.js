@@ -7,7 +7,7 @@ const http = require('node:http');
 const { Client } = require('pg');
 const { createDb } = require('../lib/db');
 const { createApp } = require('../server');
-const { normalizeOutput, sameOutput, gradeQuestion, autoPoints } = require('../lib/examgrade');
+const { normalizeOutput, sameOutput, answerAtEnd, gradeQuestion, autoPoints } = require('../lib/examgrade');
 const { cleanExam, summariseEvents, requestIp, ipSummary, deviceOf, deviceSummary } = require('../lib/exams');
 
 // A stand-in for the Docker runner. What a "program" prints depends on its text: UPPER prints its input in capitals,
@@ -47,6 +47,44 @@ test('points follow the share of tests passed', () => {
   assert.equal(autoPoints({ points: 10 }, 1, 3), 3.3);
   assert.equal(autoPoints({ points: 10 }, 3, 3), 10);
   assert.equal(autoPoints({ points: 10 }, 0, 0), 0);
+});
+
+test('extra text is allowed only in front of the answer', () => {
+  const yes = [
+    ['30', '30'], ['Enter two numbers: 30', '30'], ['Enter a: Enter b: Sum = 30\n', '30'], ['Sum is 30', '30'],
+    ['Enter n:\n30\n\n', '30'], ['Enter the 5 entegers:30', '30'], ['Rs.30', '30'],
+    ['Enter n: Min = 3\nMax = 7', '3\n7'], ['Array: 5 2 8', '5 2 8'], ['Enter x: Prime', 'Prime'], ['Enter n: *\n**', '*\n**'],
+  ];
+  const no = [
+    ['130', '30'], ['-30', '30'], ['3.30', '30'], ['x30', '30'], ['30.', '30'], ['30\nBye', '30'], ['31', '30'], ['', '30'],
+    ['10 20 30', '30'], ['10, 20, 30', '30'], ['9 5 2 8', '5 2 8'], ['Not Prime', 'Prime'], ['not prime', 'Prime'],
+    ['3\nand\n7', '3\n7'], ['3', '3\n7'], ['  *\n**', '*\n**'], ['30', ''],
+  ];
+  for (const [got, expected] of yes) assert.ok(answerAtEnd(got, expected), `${JSON.stringify(got)} should pass for ${JSON.stringify(expected)}`);
+  for (const [got, expected] of no) assert.ok(!answerAtEnd(got, expected), `${JSON.stringify(got)} should fail for ${JSON.stringify(expected)}`);
+});
+
+test('test weights and the extra-text option change the marks', async () => {
+  const tests = [{ input: 'a', expected: 'A', weight: 3 }, { input: 'b', expected: 'no' }];
+  const g = await gradeQuestion(fakeRunner, { language: 'c', points: 10, tests }, 'UPPER');
+  assert.deepEqual([g.passed, g.total, g.earned, g.weight], [1, 2, 3, 4]);
+  assert.equal(autoPoints({ points: 10 }, g.earned, g.weight), 7.5);
+  assert.deepEqual(g.results.map((r) => r.weight), [3, undefined]);
+  const broken = await gradeQuestion(fakeRunner, { language: 'c', points: 10, tests }, 'BROKEN');
+  assert.deepEqual([broken.earned, broken.weight], [0, 4]);
+
+  // UPPER prints its input in capitals, so this "prints" a prompt before the answer.
+  const prompted = [{ input: 'n: 30', expected: '30' }];
+  assert.equal((await gradeQuestion(fakeRunner, { language: 'c', points: 10, tests: prompted }, 'UPPER')).passed, 0);
+  assert.equal((await gradeQuestion(fakeRunner, { language: 'c', points: 10, tests: prompted, ignoreExtra: true }, 'UPPER')).passed, 1);
+});
+
+test('a weight must be a sensible whole number, and is kept only when it is not 1', () => {
+  const exam = (weight) => cleanExam({ title: 'T', durationMin: 5, questions: [{ title: 'q', tests: [{ input: '', expected: '1', weight }] }] });
+  for (const bad of [0, 101, 1.5, 'x']) assert.match(exam(bad).error, /weight/);
+  assert.equal(exam(1).value.questions[0].tests[0].weight, undefined);
+  assert.equal(exam(4).value.questions[0].tests[0].weight, 4);
+  assert.equal(exam(4).value.questions[0].ignoreExtra, false);
 });
 
 test('a program that does not compile is compiled once', async () => {
@@ -167,6 +205,27 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
   let examId;
   let qShout;
   let qAnswer;
+
+  await t.test('weights and extra text are saved, and used when the student checks and submits', async () => {
+    const made = await call('POST', '/api/exams', {
+      classId: klass.id, title: 'Weighted', durationMin: 10,
+      questions: [{ title: 'Prompted', points: 10, ignoreExtra: true, tests: [{ input: 'n: 30', expected: '30', weight: 3 }, { input: 'x', expected: 'no' }] }],
+    }, teacher.cookie);
+    assert.equal(made.status, 201);
+    const id = made.json.exam.id;
+    const [q] = (await call('GET', `/api/exams/${id}`, undefined, teacher.cookie)).json.questions;
+    assert.equal(q.ignoreExtra, true);
+    assert.deepEqual(q.tests.map((x) => x.weight), [3, undefined]);
+    await call('POST', `/api/exams/${id}/publish`, { published: true }, teacher.cookie);
+    assert.equal((await call('POST', `/api/exams/${id}/start`, {}, bob.cookie)).status, 200);
+    assert.equal((await call('POST', `/api/exams/${id}/attempt/check`, { questionId: q.id, code: 'UPPER' }, bob.cookie)).json.passed, 1);
+    assert.equal((await call('POST', `/api/exams/${id}/attempt/submit`, { answers: { [q.id]: 'UPPER' } }, bob.cookie)).status, 200);
+    await exams.idle();
+    const d = (await call('GET', `/api/exams/${id}/attempts/${bob.id}`, undefined, teacher.cookie)).json;
+    assert.equal(d.grades[q.id].points, 7.5);
+    assert.equal(d.total, 7.5);
+    assert.equal((await call('DELETE', `/api/exams/${id}`, undefined, teacher.cookie)).status, 200);
+  });
 
   await t.test('only the teacher of a class writes exams for it', async () => {
     assert.equal((await call('POST', '/api/exams', draft)).status, 401);

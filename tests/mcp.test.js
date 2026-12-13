@@ -126,6 +126,18 @@ test("a teacher's Claude works on their exams through /mcp, and nothing else get
   assert.deepEqual(exam.sets.map((x) => x.code), codes, 'codes stay with their set');
   assert.equal(exam.questions[1].set, 'Dune');
 
+  // Weights and the extra-text option survive a change to something else.
+  const weighted = [{ input: '1 2', expected: '3', weight: 3 }, { input: '2 2', expected: '4', hidden: true }];
+  assert.equal((await use('update_question', { exam_id: examId, number: 1, changes: { ignore_extra_text: true, tests: weighted } })).error, undefined);
+  assert.equal((await use('update_question', { exam_id: examId, number: 1, changes: { title: 'Sum again' } })).error, undefined);
+  assert.equal((await use('update_exam', { exam_id: examId, title: 'Arrays 2' })).error, undefined);
+  exam = await use('get_exam', { exam_id: examId });
+  assert.equal(exam.questions[0].ignore_extra_text, true);
+  assert.deepEqual(exam.questions[0].tests.map((x) => x.weight), [3, undefined]);
+  assert.equal(exam.questions[1].ignore_extra_text, false);
+  assert.match((await use('update_question', { exam_id: examId, number: 1, changes: { ignore_extra_text: 'yes' } })).error, /true or false/);
+  assert.match((await use('update_question', { exam_id: examId, number: 1, changes: { tests: [{ input: '', expected: '1', weight: 0 }] } })).error, /weight/);
+
   // ---- Another teacher sees none of it ----
   const theirs = (await makeToken(stranger)).json.token;
   assert.equal((await use('list_exams', {}, theirs)).exams.length, 0);
