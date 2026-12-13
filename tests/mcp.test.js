@@ -82,7 +82,7 @@ test("a teacher's Claude works on their exams through /mcp, and nothing else get
   assert.equal((await call('POST', '/mcp', '{', { authorization: `Bearer ${token}` })).json.error.code, -32700);
   assert.equal((await rpc('nothing/here', {})).json.error.code, -32601);
   const tools = (await rpc('tools/list', {})).json.result.tools;
-  assert.deepEqual(tools.map((x) => x.name).sort(), ['add_question', 'create_exam', 'get_exam', 'get_results', 'get_submission', 'list_exams', 'remove_question', 'set_entry', 'set_published', 'update_exam', 'update_question']);
+  assert.deepEqual(tools.map((x) => x.name).sort(), ['add_question', 'create_exam', 'get_class', 'get_class_activity', 'get_exam', 'get_marks', 'get_results', 'get_submission', 'list_classes', 'list_exams', 'remove_question', 'set_entry', 'set_exam_classes', 'set_published', 'update_exam', 'update_question']);
   assert.ok(tools.every((x) => x.inputSchema.type === 'object' && typeof x.annotations.readOnlyHint === 'boolean'));
 
   const use = async (tool, args, tok = token) => {
@@ -161,18 +161,48 @@ test("a teacher's Claude works on their exams through /mcp, and nothing else get
   assert.ok(!logged.some((m) => /get_results/.test(m)));
   assert.ok(!logged.join(' ').includes(token));
 
+  // ---- Classes: read, and given exams ----
+  const newClass = async (who, name) => (await call('POST', '/api/classes', { name }, { cookie: who.cookie })).json.class;
+  const klass = await newClass(teacher, 'CSE 101');
+  const foreign = await newClass(stranger, 'Not yours');
+  const bo = await signup('bo@example.com', null, 'Bo Karim');
+  assert.equal((await call('POST', '/api/classes/join', { code: klass.code }, { cookie: bo.cookie })).status, 200);
+  const classId = Number(klass.id);
+  assert.deepEqual((await use('list_classes', {})).classes.map((c) => [c.class_id, c.name, c.students]), [[classId, 'CSE 101', 1]]);
+
+  const inside = await use('get_class', { class_id: classId });
+  assert.deepEqual(inside.students.map((s) => s.name), ['Bo Karim']);
+  const column = (await call('POST', '/api/marks/columns', { classId: klass.id, title: 'Lab 1', maxPoints: 10 }, { cookie: teacher.cookie })).json.column;
+  await call('PUT', `/api/marks/columns/${column.id}/marks`, { marks: { [bo.id]: 7 } }, { cookie: teacher.cookie });
+  const sheet = await use('get_marks', { class_id: classId });
+  assert.deepEqual(sheet.columns, [{ title: 'Lab 1', max_points: 10, published: false }]);
+  assert.deepEqual(sheet.students.map((s) => [s.name, s.points]), [['Bo Karim', [7]]]);
+  const activity = await use('get_class_activity', { class_id: classId });
+  assert.equal(activity.students[0].github.state, 'not-connected');
+  for (const out of [inside, sheet, activity]) assert.doesNotMatch(JSON.stringify(out), /@|join_code|"code"/, 'no email or join code');
+  for (const tool of ['get_class', 'get_marks', 'get_class_activity']) assert.match((await use(tool, { class_id: Number(foreign.id) })).error, /No such class/, tool);
+
+  const forClass = await use('create_exam', { title: 'For the class', duration_min: 30, class_ids: [classId], questions: [{ title: 'Q' }] });
+  assert.equal((await use('get_exam', { exam_id: forClass.exam_id })).classes, 'CSE 101');
+  assert.deepEqual((await use('set_exam_classes', { exam_id: forClass.exam_id, class_ids: [] })).class_ids, []);
+  assert.match((await use('set_exam_classes', { exam_id: forClass.exam_id, class_ids: [Number(foreign.id)] })).error, /No such class/);
+  const given = await use('set_exam_classes', { exam_id: forClass.exam_id, class_ids: [classId] });
+  assert.deepEqual([given.class_ids, given.classes, given.published], [[classId], 'CSE 101', false]);
+  assert.equal((await use('get_exam', { exam_id: forClass.exam_id })).title, 'For the class', 'nothing else changed');
+
   // ---- A read-only token ----
   const looking = await makeToken(teacher, { readOnly: true });
   assert.equal(looking.json.readOnly, true);
   const ro = looking.json.token;
-  assert.deepEqual((await rpc('tools/list', {}, ro)).json.result.tools.map((x) => x.name).sort(), ['get_exam', 'get_results', 'get_submission', 'list_exams']);
+  assert.deepEqual((await rpc('tools/list', {}, ro)).json.result.tools.map((x) => x.name).sort(), ['get_class', 'get_class_activity', 'get_exam', 'get_marks', 'get_results', 'get_submission', 'list_classes', 'list_exams']);
   const seen = await use('get_exam', { exam_id: examId }, ro);
   assert.ok(seen.questions.length && seen.sets.every((x) => x.code === undefined), 'no entry codes');
   assert.equal((await use('get_results', { exam_id: examId }, ro)).students.length, 1);
-  for (const tool of ['create_exam', 'update_exam', 'add_question', 'update_question', 'remove_question', 'set_published', 'set_entry']) {
+  for (const tool of ['create_exam', 'update_exam', 'add_question', 'update_question', 'remove_question', 'set_published', 'set_entry', 'set_exam_classes']) {
     assert.match((await use(tool, { exam_id: examId, published: false, open: false }, ro)).error, /read only/, tool);
   }
   assert.equal((await use('get_exam', { exam_id: examId })).published, true, 'nothing changed');
+  assert.equal((await use('get_marks', { class_id: classId }, ro)).students.length, 1);
   assert.deepEqual((await call('GET', '/api/tokens', undefined, { cookie: teacher.cookie })).json.tokens.map((x) => x.readOnly), [false, true]);
 
   // ---- An account with no password signs in again instead ----

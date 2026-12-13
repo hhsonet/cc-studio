@@ -532,6 +532,8 @@
   // ---- Results ----
 
   let resultsFor = null;
+  let reviewOrder = []; // the students with a sitting, in the table's order: what Previous and Next step through
+  let reviewAsked = 0; // only the newest request to open a sitting may draw it
   const STATE = {
     not_started: ['Not started', 'p-none'], in_progress: ['In progress', 'p-started'], submitted: ['Submitted', 'p-edited'],
   };
@@ -540,7 +542,7 @@
   async function showResults(examId, quiet) {
     resultsFor = examId;
     screen('results');
-    if (!quiet) { $('x-review').hidden = true; $('x-review').replaceChildren(); }
+    if (!quiet) { reviewAsked++; $('x-review').hidden = true; $('x-review').replaceChildren(); }
     const r = await call('GET', `/exams/${examId}/results`);
     if (examId !== resultsFor) return;
     if (!r.ok) return msg('x-r-msg', errText(r, 'Could not load the results.'), 'err');
@@ -559,6 +561,7 @@
     $('x-r-empty').hidden = students.length > 0;
     $('x-r-table').hidden = students.length === 0;
     const several = exam.classCount > 1;
+    reviewOrder = students.filter((s) => s.state !== 'not_started').map((s) => ({ id: String(s.id), name: who(s) }));
     $('x-r-head').replaceChildren(el('tr', null,
       el('th', { textContent: 'Student' }), several ? el('th', { textContent: 'Class' }) : null, withSets ? el('th', { textContent: 'Set' }) : null, el('th', { textContent: 'Status' }),
       ...questions.map((q) => el('th', { className: 'a-col', title: q.title, textContent: `${q.title} (${q.points})${q.set ? ` · ${q.set}` : ''}` })),
@@ -655,7 +658,9 @@
   };
 
   async function showReview(examId, uid) {
+    const asked = ++reviewAsked;
     const r = await call('GET', `/exams/${examId}/attempts/${uid}`);
+    if (asked !== reviewAsked) return; // another student, or the list, was asked for meanwhile
     if (!r.ok) return msg('x-r-msg', errText(r, 'Could not open that sitting.'), 'err');
     msg('x-r-msg', '');
     stopPoll();
@@ -680,6 +685,27 @@
         msg('x-r-msg', g.ok ? 'Marking again. Refresh in a moment.' : errText(g, 'Could not start marking.'), g.ok ? 'ok' : 'err');
       }) : null,
       button('Give more time', '', () => giveTime(examId, s, () => showReview(examId, uid))));
+
+    // Previous and Next, which stay in view while the answers scroll by.
+    const here = reviewOrder.findIndex((x) => x.id === String(uid));
+    const unsaved = () => Object.values(marks).some((m) => `${m.points.value}\n${m.note.value}` !== m.was);
+    const step = (by, label) => {
+      const other = reviewOrder[here + by];
+      const b = button(label, 'small', async () => {
+        if (unsaved() && !window.confirm('You changed marks or notes and did not save them. Leave this student anyway?')) return;
+        await showReview(examId, other.id);
+        $('x-review').scrollIntoView({ block: 'start' });
+      });
+      b.disabled = !other;
+      b.title = other ? other.name : '';
+      return b;
+    };
+    if (here !== -1 && reviewOrder.length > 1) {
+      box.append(el('nav', { className: 'x-review-nav' },
+        step(-1, '← Previous'),
+        el('span', { className: 'muted', textContent: `Student ${here + 1} of ${reviewOrder.length}: ${who(s)}` }),
+        step(1, 'Next →')));
+    }
     box.append(head);
 
     const sm = d.summary;
@@ -731,7 +757,7 @@
       }
       const points = el('input', { type: 'number', min: 0, max: q.points, step: 0.5, value: adj && typeof adj.points === 'number' ? adj.points : (g ? g.points : ''), disabled: !done });
       const note = el('textarea', { rows: 2, maxLength: 1000, placeholder: 'Comment for your own records', value: adj && adj.note ? adj.note : '', disabled: !done });
-      marks[q.id] = { points, note, auto: g ? g.points : null };
+      marks[q.id] = { points, note, auto: g ? g.points : null, was: `${points.value}\n${note.value}` };
       box.append(el('section', { className: 'x-q-review' },
         el('h4', { textContent: `Question ${i + 1}: ${q.title}` }),
         el('p', { className: 'muted small', textContent: `${q.points} points · ${g ? `${g.passed} of ${g.total} tests passed (${pts(g.points)} points from the tests)` : (done ? 'not marked yet' : 'not marked: the sitting is not submitted')}${adj && typeof adj.points === 'number' ? ' · you changed the mark' : ''}` }),

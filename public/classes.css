@@ -116,6 +116,11 @@ label.x-check input { width: auto; margin: 0; }
 /* One student's sitting */
 #x-review { margin-top: 18px; }
 .x-review-head h3 { margin: 0; }
+/* Previous / Next student: stays just under the top bar. scroll-margin keeps a jump to the review clear of that bar. */
+#x-review { scroll-margin-top: 64px; }
+.x-review-nav { position: sticky; top: 56px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding: 8px 0; background: var(--bg2); border-bottom: 1px solid var(--bd); font-size: 13px; }
+.x-review-nav span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-review-nav .btn:disabled { cursor: default; opacity: 0.4; }
 .x-flags { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; }
 .x-flags .pill + .pill { margin-left: 0; }
 .x-q-review { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--bd); }

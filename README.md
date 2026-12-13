@@ -240,15 +240,15 @@ change that key, everyone has to connect GitHub again.
 
 ## Connect your own Claude (MCP)
 
-Teachers and super admins can let their own Claude write and run their exams. No Anthropic API key is needed and cc-studio never calls Anthropic: it is an MCP server that Claude calls.
+Teachers and super admins can let their own Claude write and run their exams and look over their classes. No Anthropic API key is needed and cc-studio never calls Anthropic: it is an MCP server that Claude calls.
 
 1. On the profile page, under **Claude access**, create a token: full control, or **read only** (no changes and no entry codes). Your password is asked again (accounts without one must have signed in within 10 minutes). The token is shown once, with the command to run. In claude.ai, add `https://your.site/mcp` as a custom connector with the token as a bearer token.
 2. Run that command where you use Claude Code: `claude mcp add --scope user --transport http cc-studio https://your.site/mcp --header "Authorization: Bearer ccs_..."`.
 3. Ask, for example, "make a two-set draft exam on arrays" or "who failed question 2?".
 
-Claude can list and read exams, create drafts, edit settings and questions, publish, open entry, and read results and submitted code. It cannot delete exams, change marks or manage people. Students appear by name and ID; email addresses, IP addresses and devices are never sent. Tokens last 90 days, only their hash is stored, and a new password ends them. Questions lock once a student starts, as on the web, and a sitting exam cannot be unpublished or changed through Claude.
+Claude can list and read exams, create drafts, edit settings and questions, publish, open entry, and read results and submitted code. For classes it can list them, read their students, activity and marks sheet, and give an exam to chosen classes. It cannot delete exams, create or change classes, change marks or manage people. Students appear by name and ID; email addresses, IP addresses and devices are never sent. Tokens last 90 days, only their hash is stored, and a new password ends them. Questions lock once a student starts, as on the web, and a sitting exam cannot be unpublished or changed through Claude.
 
-Submitted code is written by students and Claude reads it, so keep Claude Code's permission prompts on for `set_published`, `set_entry` and the editing tools. If the exam is open in your browser while Claude edits it, reload before saving.
+Submitted code is written by students and Claude reads it, so keep Claude Code's permission prompts on for `set_published`, `set_entry`, `set_exam_classes` and the editing tools. If the exam is open in your browser while Claude edits it, reload before saving.
 
 ## Admin dashboard
 
