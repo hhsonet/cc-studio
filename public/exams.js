@@ -539,10 +539,28 @@
   };
   const gradingNote = { pending: 'Marking…', running: 'Marking…', error: 'Marking failed' };
 
+  /**
+   * Submitted and marked students, best first. Sets can be out of different totals, so the share of the marks decides;
+   * with equal marks, less time (whole minutes, from starting to the last change in their code) is higher, and equal
+   * marks in equal time share a place: 1, 2, 2, 4. -> [{ rank, percent, minutes, s }]
+   */
+  function ranking(students) {
+    const list = students.filter((s) => s.state === 'submitted' && s.total !== null).map((s) => ({
+      s, share: s.outOf ? s.total / s.outOf : 0, minutes: typeof s.timeTakenSec === 'number' ? Math.max(1, Math.ceil(s.timeTakenSec / 60)) : null,
+    }));
+    const time = (x) => x.minutes ?? Number.MAX_SAFE_INTEGER; // never changed the code: after everyone with the same marks
+    list.sort((a, b) => b.share - a.share || time(a) - time(b) || who(a.s).localeCompare(who(b.s)));
+    let rank = 0;
+    return list.map((x, i) => {
+      if (!i || x.share !== list[i - 1].share || time(x) !== time(list[i - 1])) rank = i + 1;
+      return { rank, percent: Math.round(x.share * 10000) / 100, minutes: x.minutes, s: x.s };
+    });
+  }
+
   async function showResults(examId, quiet) {
     resultsFor = examId;
     screen('results');
-    if (!quiet) { $('x-r-export').hidden = true; reviewAsked++; $('x-review').hidden = true; $('x-review').replaceChildren(); }
+    if (!quiet) { leaveFullScreen(); stopPoll(); $('x-r-export').hidden = true; $('x-r-rank').hidden = true; reviewAsked++; $('x-review').hidden = true; $('x-review').replaceChildren(); }
     const r = await call('GET', `/exams/${examId}/results`);
     if (examId !== resultsFor) return;
     if (!r.ok) return msg('x-r-msg', errText(r, 'Could not load the results.'), 'err');
@@ -560,6 +578,7 @@
     $('x-r-sub').textContent = `${exam.classCount > 1 ? `Classes: ${exam.className}` : exam.className} · ${exam.durationMin} min · ${exam.totalPoints} points · ${submitted} submitted, ${running} in progress, ${students.length - submitted - running} not started. This page refreshes itself.`;
     $('x-r-empty').hidden = students.length > 0;
     $('x-r-export').hidden = students.length === 0;
+    $('x-r-rank').hidden = students.length === 0;
     $('x-r-table').hidden = students.length === 0;
     const several = exam.classCount > 1;
     reviewOrder = students.filter((s) => s.state !== 'not_started').map((s) => ({ id: String(s.id), name: who(s) }));
@@ -649,7 +668,7 @@
     return td;
   }
 
-  $('x-r-refresh').addEventListener('click', () => showResults(resultsFor, true));
+  $('x-r-refresh').addEventListener('click', () => ($('x-review').querySelector('.x-rank') ? showRankList(resultsFor, true) : showResults(resultsFor, true)));
 
   /** The marks as an Excel file, read afresh so that it has the latest ones. */
   async function exportMarks(examId) {
@@ -663,11 +682,12 @@
     const local = (t) => (t ? new Date(t).toLocaleString('sv-SE').slice(0, 16) : null); // 2026-12-13 09:30
     const status = (s) => (s.state === 'submitted' && gradingNote[s.grading] ? `${STATE[s.state][0]} ${gradingNote[s.grading]}` : STATE[s.state][0]);
     const head = ['Student', 'Student ID', 'Email or username', several && 'Class', guests && 'Section', withSets && 'Set', 'Status', 'Submitted at',
-      ...questions.map((q, i) => `${q.title || `Q${i + 1}`} (/${q.points})${q.set ? ` · ${q.set}` : ''}`), 'Total', 'Out of', 'Percent'];
+      ...questions.map((q, i) => `${q.title || `Q${i + 1}`} (/${q.points})${q.set ? ` · ${q.set}` : ''}`), 'Total', 'Out of', 'Percent', 'Time taken (min)', 'Rank'];
+    const place = new Map(ranking(students).map((x) => [x.s.id, x]));
     const rows = students.map((s) => [
       who(s), s.studentId, s.guest ? 'guest (not verified)' : (s.email || s.username), several && (s.className || (s.guest ? 'Guest' : '')), guests && s.section, withSets && s.set, status(s), local(s.submittedAt),
       ...questions.map((q) => number(s.points[q.id])),
-      number(s.total), s.outOf, s.total === null || !s.outOf ? null : number((s.total / s.outOf) * 100),
+      number(s.total), s.outOf, s.total === null || !s.outOf ? null : number((s.total / s.outOf) * 100), place.get(s.id)?.minutes, place.get(s.id)?.rank,
     ]);
     // A column that does not apply to this exam is dropped whole (false in the header).
     const table = [head, ...rows].map((row) => row.filter((_, i) => head[i] !== false));
@@ -964,11 +984,61 @@
   /** Open the shared panel under the results (also used for one student's sitting). */
   function panel() {
     stopPoll();
+    reviewAsked++;
     $('x-r-table').hidden = true;
     const box = $('x-review');
     box.hidden = false;
     box.replaceChildren();
     return box;
+  }
+
+  // Full screen is for the rank list alone: it is the panel that is enlarged, so it stays so while the list redraws.
+  const leaveFullScreen = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+  const fullScreenLabel = () => (document.fullscreenElement ? 'Exit full screen' : 'Full screen');
+  document.addEventListener('fullscreenchange', () => {
+    const b = document.querySelector('.x-full');
+    if (b) b.textContent = fullScreenLabel();
+  });
+
+  /** Every marked student in order. Only the teacher sees this page. It reads the marks again like the table does. */
+  async function showRankList(examId, quiet) {
+    const asked = quiet ? reviewAsked : ++reviewAsked;
+    const r = await call('GET', `/exams/${examId}/results`);
+    if (asked !== reviewAsked || examId !== resultsFor) return; // left the list meanwhile
+    if (!r.ok) return msg('x-r-msg', errText(r, 'Could not load the rank list.'), 'err');
+    msg('x-r-msg', '');
+    const { exam, students, sets = [] } = r.json;
+    const ranked = ranking(students);
+    const several = exam.classCount > 1;
+    const withSets = sets.length > 1;
+    const left = students.length - ranked.length;
+    const box = panel();
+    poll = setInterval(() => { if (!$('x-results-card').hidden) showRankList(examId, true); }, 15000);
+    const full = box.requestFullscreen ? button(fullScreenLabel(), 'x-full', () => {
+      if (document.fullscreenElement) return leaveFullScreen();
+      box.requestFullscreen().catch(() => msg('x-r-msg', 'This browser would not go full screen.', 'err'));
+    }) : null; // iPhones have no full screen for a part of a page
+    box.append(el('div', { className: 'row x-review-head' },
+      el('div', { className: 'grow' },
+        el('h3', { textContent: 'Rank list' }),
+        el('p', { className: 'x-rank-exam', textContent: exam.title }),
+        el('p', { className: 'muted small x-rank-note', textContent: `Ranked by ${withSets ? 'percent of the set’s marks' : 'total marks'}; with equal marks, less time is higher, and the same marks in the same minutes share a place. Time runs from a student’s start to the last change in their code. Leaving the page does not change the rank. Only you can see this. This list refreshes itself.${left ? ` Not ranked (not submitted or not yet marked): ${left}.` : ''}` })),
+      full,
+      button('← All students', '', () => showResults(examId))));
+    if (!ranked.length) return box.append(el('p', { className: 'muted', textContent: 'No one has a mark yet.' }));
+    const head = ['Rank', 'Student', several ? 'Class' : null, withSets ? 'Set' : null, `Total / ${exam.totalPoints}`, 'Percent', 'Time taken', 'Left the page'].filter(Boolean);
+    box.append(el('div', { className: 'table-wrap' }, el('table', { className: 'progress x-rank' },
+      el('thead', null, el('tr', null, ...head.map((h) => el('th', { textContent: h, className: h === 'Left the page' ? 'x-private' : '' })))),
+      el('tbody', null, ...ranked.map(({ rank, percent, minutes, s }) => el('tr', null,
+        el('td', { className: 'x-score', textContent: String(rank) }),
+        el('td', { className: 'user' }, el('span', { className: 'uname' }, who(s), s.studentId ? el('span', { className: 'sid', textContent: s.studentId }) : null,
+          s.guest ? el('span', { className: 'pill x-warn-pill', title: 'Sat as a guest: the name and ID are what they typed', textContent: 'guest' }) : null)),
+        several ? el('td', { textContent: s.className || (s.guest ? 'Guest' : '—') }) : null,
+        withSets ? el('td', { textContent: s.set || '—' }) : null,
+        el('td', { className: 'x-score', textContent: pts(s.total) + (s.outOf !== exam.totalPoints ? ` / ${s.outOf}` : '') }),
+        el('td', { textContent: `${percent}%` }),
+        el('td', { textContent: minutes === null ? '—' : `${minutes} min` }),
+        el('td', { className: `x-private ${s.awayCount ? 'x-warn' : ''}`, textContent: s.awayCount ? `${s.awayCount}× · ${duration(s.awayMs)}` : 'never' }))))))); 
   }
 
   async function showSimilarity(examId) {
@@ -1024,6 +1094,7 @@
       el('div', { className: 'x-compare' }, side(d.a), side(d.b)));
   }
 
+  $('x-r-rank').addEventListener('click', () => showRankList(resultsFor));
   $('x-r-sim').addEventListener('click', () => showSimilarity(resultsFor));
 
   // ---- The address: #exam=ID shows that exam's results (teachers) ----
@@ -1031,6 +1102,7 @@
   function route() {
     const m = /^#exam=(\d+)$/.exec(window.location.hash);
     if (ctx.teacher && m) return showResults(m[1]);
+    leaveFullScreen();
     stopPoll();
     return showList();
   }

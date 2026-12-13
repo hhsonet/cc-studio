@@ -118,6 +118,16 @@ label.x-check input { width: auto; margin: 0; }
 .x-review-head h3 { margin: 0; }
 /* Previous / Next student: stays just under the top bar. scroll-margin keeps a jump to the review clear of that bar. */
 #x-review { scroll-margin-top: 64px; }
+/* The rank list over the whole screen, larger so that it can be read from a distance. */
+.x-rank-exam { display: none; }
+#x-review:fullscreen { margin: 0; padding: 32px 4vw; overflow: auto; background: var(--bg); color: var(--fg); }
+#x-review:fullscreen h3 { font-size: 30px; }
+#x-review:fullscreen .x-rank-exam { display: block; margin: 4px 0 0; color: var(--mu); font-size: 18px; }
+#x-review:fullscreen .x-rank-note { display: none; }
+#x-review:fullscreen .x-rank { width: 100%; font-size: 20px; }
+#x-review:fullscreen .x-rank th { font-size: 13px; }
+/* It may be projected for the class: student IDs and who left the page stay off it. */
+#x-review:fullscreen .x-rank .sid, #x-review:fullscreen .x-private { display: none; }
 .x-review-nav { position: sticky; top: 56px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding: 8px 0; background: var(--bg2); border-bottom: 1px solid var(--bd); font-size: 13px; }
 .x-review-nav span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .x-review-nav .btn:disabled { cursor: default; opacity: 0.4; }
