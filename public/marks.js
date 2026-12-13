@@ -208,7 +208,12 @@
 
   /** CSV of the whole gradebook, for spreadsheets and official records. */
   $('m-export').addEventListener('click', () => {
-    const q = (v) => { const t = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    // Names are typed by students: Excel would run one that starts with =, +, - or @ as a formula, so it gets a ' in front.
+    const q = (v) => {
+      let t = v === null || v === undefined ? '' : String(v);
+      if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+      return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
     const head = ['Student', 'Student ID', 'Email or username', ...book.columns.map((c) => `${c.title} (/${fmt(c.maxPoints)})`), 'Total', 'Out of', 'Percent'];
     const rows = book.students.map((s) => {
       const t = totals(s.id);

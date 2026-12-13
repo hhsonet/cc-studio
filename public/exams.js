@@ -542,7 +542,7 @@
   async function showResults(examId, quiet) {
     resultsFor = examId;
     screen('results');
-    if (!quiet) { reviewAsked++; $('x-review').hidden = true; $('x-review').replaceChildren(); }
+    if (!quiet) { $('x-r-export').hidden = true; reviewAsked++; $('x-review').hidden = true; $('x-review').replaceChildren(); }
     const r = await call('GET', `/exams/${examId}/results`);
     if (examId !== resultsFor) return;
     if (!r.ok) return msg('x-r-msg', errText(r, 'Could not load the results.'), 'err');
@@ -559,6 +559,7 @@
     const running = students.filter((s) => s.state === 'in_progress').length;
     $('x-r-sub').textContent = `${exam.classCount > 1 ? `Classes: ${exam.className}` : exam.className} · ${exam.durationMin} min · ${exam.totalPoints} points · ${submitted} submitted, ${running} in progress, ${students.length - submitted - running} not started. This page refreshes itself.`;
     $('x-r-empty').hidden = students.length > 0;
+    $('x-r-export').hidden = students.length === 0;
     $('x-r-table').hidden = students.length === 0;
     const several = exam.classCount > 1;
     reviewOrder = students.filter((s) => s.state !== 'not_started').map((s) => ({ id: String(s.id), name: who(s) }));
@@ -649,6 +650,35 @@
   }
 
   $('x-r-refresh').addEventListener('click', () => showResults(resultsFor, true));
+
+  /** The marks as an Excel file, read afresh so that it has the latest ones. */
+  async function exportMarks(examId) {
+    const r = await call('GET', `/exams/${examId}/results`);
+    if (!r.ok) return msg('x-r-msg', errText(r, 'Could not export the marks.'), 'err');
+    const { exam, questions, students, sets = [] } = r.json;
+    const several = exam.classCount > 1 || students.some((s) => s.guest);
+    const guests = students.some((s) => s.guest);
+    const withSets = sets.length > 1;
+    const number = (n) => (n === null || n === undefined ? null : Math.round(n * 100) / 100);
+    const local = (t) => (t ? new Date(t).toLocaleString('sv-SE').slice(0, 16) : null); // 2026-12-13 09:30
+    const status = (s) => (s.state === 'submitted' && gradingNote[s.grading] ? `${STATE[s.state][0]} ${gradingNote[s.grading]}` : STATE[s.state][0]);
+    const head = ['Student', 'Student ID', 'Email or username', several && 'Class', guests && 'Section', withSets && 'Set', 'Status', 'Submitted at',
+      ...questions.map((q, i) => `${q.title || `Q${i + 1}`} (/${q.points})${q.set ? ` · ${q.set}` : ''}`), 'Total', 'Out of', 'Percent'];
+    const rows = students.map((s) => [
+      who(s), s.studentId, s.guest ? 'guest (not verified)' : (s.email || s.username), several && (s.className || (s.guest ? 'Guest' : '')), guests && s.section, withSets && s.set, status(s), local(s.submittedAt),
+      ...questions.map((q) => number(s.points[q.id])),
+      number(s.total), s.outOf, s.total === null || !s.outOf ? null : number((s.total / s.outOf) * 100),
+    ]);
+    // A column that does not apply to this exam is dropped whole (false in the header).
+    const table = [head, ...rows].map((row) => row.filter((_, i) => head[i] !== false));
+    const blob = new Blob([window.Xlsx.build(exam.title, table)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const name = `marks-${exam.title.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 60)}.xlsx`;
+    const a = el('a', { href: URL.createObjectURL(blob), download: name });
+    a.click();
+    URL.revokeObjectURL(a.href);
+    msg('x-r-msg', `Downloaded ${name}.`, 'ok');
+  }
+  $('x-r-export').addEventListener('click', () => exportMarks(resultsFor));
 
   // ---- One student's sitting ----
 
