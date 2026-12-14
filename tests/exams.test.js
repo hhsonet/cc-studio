@@ -7,11 +7,11 @@ const http = require('node:http');
 const { Client } = require('pg');
 const { createDb } = require('../lib/db');
 const { createApp } = require('../server');
-const { normalizeOutput, sameOutput, answerAtEnd, gradeQuestion, autoPoints } = require('../lib/examgrade');
+const { normalizeOutput, sameOutput, answerAtEnd, gradeQuestion, autoPoints, storableJson } = require('../lib/examgrade');
 const { cleanExam, summariseEvents, requestIp, ipSummary, deviceOf, deviceSummary } = require('../lib/exams');
 
 // A stand-in for the Docker runner. What a "program" prints depends on its text: UPPER prints its input in capitals,
-// CONST42 prints 42, BROKEN does not compile, anything else prints nothing.
+// CONST42 prints 42, NULBYTE prints a null byte, BROKEN does not compile, anything else prints nothing.
 const fakeRunner = {
   async available() { return true; },
   start(spec, h) {
@@ -25,7 +25,7 @@ const fakeRunner = {
       }
       h.onStarted();
     });
-    const out = () => (code.includes('UPPER') ? input.toUpperCase() : code.includes('CONST42') ? '42\n' : '');
+    const out = () => (code.includes('UPPER') ? input.toUpperCase() : code.includes('CONST42') ? '42\n' : code.includes('NULBYTE') ? 'a\0b\n' : '');
     return {
       write(d) { input += d; },
       endInput() { h.onOutput(out(), 'stdout'); h.onExit({ code: 0, signal: null, reason: null, ms: 1 }); },
@@ -85,6 +85,11 @@ test('a weight must be a sensible whole number, and is kept only when it is not 
   assert.equal(exam(1).value.questions[0].tests[0].weight, undefined);
   assert.equal(exam(4).value.questions[0].tests[0].weight, 4);
   assert.equal(exam(4).value.questions[0].ignoreExtra, false);
+});
+
+test('output the database cannot hold is shown as symbols', () => {
+  const stored = JSON.parse(storableJson({ got: 'a\0b', cut: 'x\ud83d', whole: '\ud83d\ude00', n: 2 }));
+  assert.deepEqual(stored, { got: 'a\u2400b', cut: 'x\ufffd', whole: '\ud83d\ude00', n: 2 });
 });
 
 test('a program that does not compile is compiled once', async () => {
@@ -648,6 +653,15 @@ test('exams: write, sit, mark, review', { skip: !DB_URL && 'DATABASE_URL not set
     await db.query("UPDATE exam_attempts SET deadline_at = now() - interval '1 second' WHERE user_id = $1 AND deadline_at > now()", [ann.id]);
     assert.equal((await call('POST', `/api/exams/${later}/publish`, { published: false }, teacher.cookie)).status, 200);
     assert.ok(!(await call('GET', `/api/exams?class=${klass.id}`, undefined, ann.cookie)).json.exams.some((e) => e.id === String(later)));
+  });
+
+  await t.test('a program that prints a null byte is still marked', async () => {
+    await db.query('UPDATE exam_attempts SET final_answers = $3::jsonb WHERE exam_id = $1 AND user_id = $2', [examId, ann.id, JSON.stringify({ [qShout]: 'NULBYTE' })]);
+    assert.equal((await call('POST', `/api/exams/${examId}/attempts/${ann.id}/regrade`, {}, teacher.cookie)).status, 200);
+    await exams.idle();
+    const d = (await call('GET', `/api/exams/${examId}/attempts/${ann.id}`, undefined, teacher.cookie)).json;
+    assert.equal((await db.query('SELECT grading FROM exam_attempts WHERE exam_id = $1 AND user_id = $2', [examId, ann.id])).rows[0].grading, 'done');
+    assert.equal(d.grades[qShout].results[0].got, 'a\u2400b\n');
   });
 
   await t.test('an exam cannot be published without questions, and deleting it removes the sittings', async () => {
